@@ -1,5 +1,6 @@
 import { AdminError } from './admin-identity.js';
 import { encodeCursor, UUID_PATTERN } from '../api/admin-validation.js';
+import { auditCutoff } from './admin-audit-retention.js';
 
 // Only the five existing auditLogs sources; other audit domains stay separate.
 const sources = [
@@ -38,8 +39,10 @@ function safeRow(row){
 }
 export async function auditSummary(db,page){
   const values=[];
+  const cutoff=auditCutoff();
   const branches=sources.map(s=>{
-    const where=s.extra?[s.extra]:[];
+    const where=['r.created_at >= ?',...(s.extra?[s.extra]:[])];
+    values.push(cutoff);
     for(const [key,value]of Object.entries(page.filters))if(value!==null){where.push(expr(s,['created_from','created_to'].includes(key)?'created_at':key)+(key==='created_from'?' >= ?':key==='created_to'?' < ?':' = ?'));values.push(value);}
     if(page.cursor){where.push(`(${expr(s,'created_at')} < ? OR (${expr(s,'created_at')} = ? AND (${expr(s,'id')} < ? OR (${expr(s,'id')} = ? AND '${s.key}' < ?))))`);values.push(page.cursor[1],page.cursor[1],page.cursor[2],page.cursor[2],page.cursor[3]);}
     values.push(page.limit+1);
@@ -55,8 +58,8 @@ export async function auditDetail(db,url){
   const id=url.pathname.split('/').at(-1),key=url.searchParams.get('source'),s=sources.find(s=>s.key===key);
   if(!UUID_PATTERN.test(id)||!s||[...url.searchParams.keys()].some(k=>k!=='source')||url.searchParams.getAll('source').length!==1)throw new AdminError(400,'INVALID_ADMIN_QUERY','Invalid audit detail');
   const select=['id','created_at','admin_member_id','action','target_type','target_id','target_version','reason'].map(k=>expr(s,k)+' AS '+k).join(',');
-  const row=await db.prepare(`WITH p AS (SELECT '${s.key}' source,${select},${s.before??'r.before_json'} before_json,${s.after??'r.after_json'} after_json FROM ${s.table} r WHERE ${expr(s,'id')}=? ${s.extra?'AND '+s.extra:''} LIMIT 1)
-   SELECT p.*,actor.player_id actor_fan_id,target.player_id target_fan_id FROM p ${actorJoins}`).bind(id).first();
+  const row=await db.prepare(`WITH p AS (SELECT '${s.key}' source,${select},${s.before??'r.before_json'} before_json,${s.after??'r.after_json'} after_json FROM ${s.table} r WHERE ${expr(s,'id')}=? AND r.created_at>=? ${s.extra?'AND '+s.extra:''} LIMIT 1)
+   SELECT p.*,actor.player_id actor_fan_id,target.player_id target_fan_id FROM p ${actorJoins}`).bind(id,auditCutoff()).first();
   if(!row)throw new AdminError(404,'AUDIT_NOT_FOUND','Audit record unavailable');
   return {log:{...safeRow(row),reason:auditText(row.reason,2000),before:payload(row.before_json),after:payload(row.after_json),detail_policy:'僅顯示原始紀錄已保存且可安全展示的欄位；不提供憑證、私人儲存路徑或內部會員識別。'}};
 }

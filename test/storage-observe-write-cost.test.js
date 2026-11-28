@@ -10,6 +10,7 @@ import worker from '../src/index.js';
 import {fencedRequest} from '../src/lib/prelaunch-reset-fence.js';
 import {BatchSubmission} from '../public/js/submission.js';
 import {PublicError} from '../public/js/api.js';
+import {measuredD1} from '../scripts/lib/measured-d1.mjs';
 
 let verifications=0;
 globalThis.fetch=async url=>{assert.equal(String(url),'https://challenges.cloudflare.com/turnstile/v0/siteverify');verifications++;return Response.json({success:true});};
@@ -179,8 +180,13 @@ test('automatic safety inventory publishes a conservative total and preserves th
  assert.equal(response.status,200,await response.clone().text());
  const {latest} = (await response.json()).data;
  assert.deepEqual([latest.bytes,latest.objects,latest.reserved_bytes,latest.accounted_upper_bytes,latest.pending_operations],[60,2,80,140,7]);
- response = await f.relay(safetyPath,{});
+ const measure=measuredD1(f.env.DB),originalDB=f.env.DB;
+ f.env.DB=measure.db;
+ try { response = await f.relay(safetyPath,{}); }
+ finally { f.env.DB=originalDB; }
  assert.equal((await response.json()).data.state,'current');
+ const {trips,statements}=measure.totals();
+ assert.deepEqual({trips,statements},{trips:5,statements:8});
  assert.deepEqual(received,[{limit:200},{limit:200,cursor:'page-2'}]);
  assert.deepEqual(f.read('SELECT * FROM storage_capacity WHERE id=1'),legacy);
  assert.equal(f.read("SELECT COUNT(*) n FROM storage_reservations WHERE state='reserved'").n,8);
@@ -188,9 +194,26 @@ test('automatic safety inventory publishes a conservative total and preserves th
  assert.equal(f.read("SELECT COUNT(*) n FROM storage_audit WHERE action='safety_inventory'").n,1);
  const summary = await f.fetch('/api/admin/backups','GET',undefined,f.actor.headers);
  assert.deepEqual((await summary.json()).data.storage.safety_inventory,{state:'complete',latest});
+ const health = await f.fetch('/api/admin/health-monitor/summary?view=overview','GET',undefined,f.actor.headers);
+ assert.equal(health.status,200);
+ const overview = (await health.json()).data;
+ assert.equal(overview.storage.snapshot_stale,true);
+ assert.deepEqual(overview.storage.safety_snapshot,{bytes:60,objects:2,observed_at:latest.observed_at,stale:false});
+ assert.equal(overview.checks.storage.state,'normal');
+ const events = await f.fetch('/api/admin/health-monitor/events?type=operation&status=manual','GET',undefined,f.actor.headers);
+ assert.equal(events.status,200);
+ const {events:items} = (await events.json()).data;
+ assert.equal(items.length,7);
+ assert.ok(items.every(item=>item.code==='R2_WRITE_UNCONFIRMED'&&Number.isSafeInteger(item.created_at)));
 });
 test('a pending operation outside the reviewed set stops safety inventory before R2 I/O',async t=>{
  const f = await safetyFixture(t);
+ const aged = new Date(Date.now()-8*86400000).toISOString(), oldAudit=randomUUID();
+ const expires=Math.floor(Date.parse(aged)/1000), expiredHash=randomUUID().replaceAll('-','').repeat(2);
+ await f.edit(`INSERT INTO admin_audit_logs(id,created_at,admin_member_id,admin_role,action,target_type,target_id,before_json,after_json)
+  VALUES('${oldAudit}','${aged}','${f.actor.memberId}','admin','campaign_update','campaign','OLD-SYNTHETIC','{}','{}')`);
+ await f.edit(`INSERT INTO auth_sessions(token_hash,member_id,created_at,expires_at)
+  VALUES('${expiredHash}','${f.actor.memberId}',${expires-60},${expires})`);
  f.sqlite.prepare(`INSERT INTO prelaunch_reset_operations(id,epoch,state,pending_r2,r2_writes,started_at)
    VALUES(?,1,'unknown',1,1,?)`).run(randomUUID(),new Date().toISOString());
  f.bucket.list = async()=>assert.fail('unreviewed R2 operation must stop the scan');
@@ -198,6 +221,8 @@ test('a pending operation outside the reviewed set stops safety inventory before
  assert.equal(response.status,409);
  assert.equal((await response.json()).error.code,'R2_SAFETY_SCAN_PRECONDITION');
  assert.equal(f.read('SELECT scan_id FROM r2_safety_inventory WHERE id=1').scan_id,null);
+ assert.equal(f.read(`SELECT COUNT(*) n FROM auth_sessions WHERE token_hash='${expiredHash}'`).n,0);
+ assert.equal(f.read(`SELECT COUNT(*) n FROM admin_audit_logs WHERE id='${oldAudit}'`).n,0);
 });
 test('a native PUT during safety inventory invalidates the result and the next run restarts',async t=>{
  const f = await safetyFixture(t), p=await f.prepare(), gate=latch();

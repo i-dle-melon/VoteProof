@@ -15,6 +15,7 @@ import { scanInventoryPage,finalizeInventory } from "../lib/storage-inventory.js
 import { safetyInventoryPage } from "../lib/storage-safety-inventory.js";
 import { cleanupEligibility } from "../lib/manual-r2-cleanup.js";
 import {manualCleanupRoute} from './admin-manual-cleanup.js';
+import {pruneAdminAudit} from '../lib/admin-audit-retention.js';
 const validObject = (v) => v && typeof v === "object" && !Array.isArray(v);
 export async function quotaSnapshot(env, v) {
   if (
@@ -102,7 +103,16 @@ const internal = async (env, url, request) => {
     if (url.pathname.endsWith("/quota")) return jsonSuccess(await quotaSnapshot(env, v));
     if (url.pathname.endsWith("/safety-inventory")) {
       if (!validObject(v) || Object.keys(v).length) return jsonError(400,"INVALID_STORAGE_REQUEST","盤點參數無效。");
-      return jsonSuccess(await safetyInventoryPage(env,cleanupEligibility(env).legacyOperations));
+      let result;
+      try {
+        result = await safetyInventoryPage(env,cleanupEligibility(env).legacyOperations);
+        return jsonSuccess(result);
+      } finally {
+        if (result?.state !== 'scanning') {
+          try { await pruneAdminAudit(env.DB); }
+          catch { console.warn('VoteProof admin audit retention failed'); }
+        }
+      }
     }
     if(url.pathname.endsWith('/inventory/finalize')){
       if(!validObject(v)||Object.keys(v).length!==2||!Object.hasOwn(v,'inventory_id')||!Object.hasOwn(v,'inventory_version')||

@@ -1,4 +1,5 @@
 import {AdminError} from './admin-identity.js';
+import {RESET_V1_SQL_SHA256} from './prelaunch-reset-schema.js';
 
 const pageSize = 200;
 // The hourly scheduler can run slightly before the last completion time.
@@ -39,14 +40,18 @@ export async function safetyInventoryPage(env, reviewedLegacyOperations) {
   if (!enabled(env) || !Number.isSafeInteger(epoch) || epoch < 1)
     throw fail('R2_SAFETY_SCAN_UNAVAILABLE');
   const db = env.DB, reviewed = reviewedLegacyOperations ?? '[]';
-  await env.PRELAUNCH_RESET_CONTEXT.assertOpen();
-  let row = await db.prepare(`SELECT s.*,c.version AS control_version
-    FROM r2_safety_inventory s JOIN prelaunch_reset_control c ON c.id=1
-    WHERE s.id=1 AND c.epoch=? AND c.mode='open'`).bind(epoch).first();
-  if (!row || !count(row.control_version)) throw fail('R2_SAFETY_SCAN_UNAVAILABLE');
+  // Read the versioned open fence and scan metadata together. The wrapped
+  // bucket still checks the fence before and after LIST.
+  let row = await db.prepare(`SELECT c.epoch,c.mode,c.version AS control_version,s.id AS inventory_id,
+    s.scan_id,s.scan_epoch,s.scan_control_version,s.cursor,s.scan_bytes,s.scan_objects,s.invalidated,
+    CASE WHEN s.scan_id IS NULL THEN s.latest END AS latest
+    FROM prelaunch_reset_control c JOIN prelaunch_reset_schema_versions v ON v.version=1 AND v.sql_sha256=?
+    LEFT JOIN r2_safety_inventory s ON s.id=1 WHERE c.id=1`).bind(RESET_V1_SQL_SHA256).first();
+  if (row?.mode !== 'open' || row.epoch !== epoch) throw fail('PRELAUNCH_EPOCH_CHANGED');
+  if (row.inventory_id !== 1 || !count(row.control_version)) throw fail('R2_SAFETY_SCAN_UNAVAILABLE');
   const controlVersion = row.control_version;
   const now = Math.floor(Date.now() / 1000);
-  const latest = observation(row).latest;
+  const latest = row.latest === null ? null : JSON.parse(row.latest);
   if (!row.scan_id && latest?.epoch === epoch && latest.control_version === controlVersion &&
       latest.observed_at > now - intervalSeconds)
     return {state:'current', latest};
@@ -55,7 +60,7 @@ export async function safetyInventoryPage(env, reviewedLegacyOperations) {
       scan_bytes=0,scan_objects=0,invalidated=0
       WHERE id=1 AND scan_id IS ?
       AND (scan_id IS NULL OR invalidated=1 OR scan_epoch IS NOT ? OR scan_control_version IS NOT ?)
-      AND ${openControl} AND ${observe} AND ${allReviewed} RETURNING *`)
+      AND ${openControl} AND ${observe} AND ${allReviewed} RETURNING scan_id,cursor,scan_bytes,scan_objects`)
       .bind(crypto.randomUUID(),epoch,controlVersion,row.scan_id,epoch,controlVersion,epoch,controlVersion,reviewed).first();
     if (!row) throw fail('R2_SAFETY_SCAN_PRECONDITION');
   }

@@ -91,8 +91,9 @@ export async function applyReview(db, actor, row, input, automaticReference = nu
     duplicate_of_case_id: target?.case_id ?? null, ...(automaticReference?{review_outcome:'auto_duplicate'}:{}) };
 }
 
-export async function auditLogs(db, page) {
+export async function auditLogs(db, page, cutoff) {
   const { clauses, values } = filterSql(page, "a");
+  if (cutoff) { clauses.push("a.created_at >= ?"); values.push(cutoff); }
   if (page.cursor) { clauses.push("(a.created_at < ? OR (a.created_at = ? AND a.id < ?))"); values.push(page.cursor[1], page.cursor[1], page.cursor[2]); }
   const rows = (await db.prepare(`WITH all_audit AS (SELECT * FROM admin_audit_logs UNION ALL SELECT * FROM admin_content_audit
     UNION ALL SELECT id,created_at,admin_member_id,admin_role,action,'member',member_id,NULL,

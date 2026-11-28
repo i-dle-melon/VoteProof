@@ -14,6 +14,7 @@ import { allowedMime, UPLOAD_LIMITS } from "./upload-validation.js";
 import { adminExactEvidence } from '../lib/proof-exact-hash.js';
 import {exactClassificationEnabled,requireExactPolicy,exactDecision} from '../lib/case-exact-classification.js';
 import { auditSummary, auditDetail } from '../lib/admin-audit.js';
+import { auditCutoff } from '../lib/admin-audit-retention.js';
 
 const pathCaseId = url => {
   const id = url.pathname.split("/")[4];
@@ -123,7 +124,8 @@ export async function privateProofResponse(env,file) {
 export const listAdminAudit = adminHandler(async (env, url, request) => {
   await adminIdentity(request, env, ELEVATED_ROLES);
   const page=adminPage(url,true);
-  return jsonSuccess(await (page.summary?auditSummary:auditLogs)(authDatabase(env),page));
+  const db=authDatabase(env);
+  return jsonSuccess(await (page.summary?auditSummary(db,page):auditLogs(db,page,auditCutoff())));
 });
 const getAdminAuditDetail=adminHandler(async(env,url,request)=>{
   await adminIdentity(request,env,ELEVATED_ROLES);

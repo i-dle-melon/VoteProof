@@ -14,7 +14,7 @@ export async function renderAdminAudit({container,request,signal,message}){
   let page=1,size=20,committedSize=20,cursors=[null],nextCursor=null,loading=false,dialog=null,details=new Map(),disposed=false;
   const title=make('div','','audit-titlebar'),reload=button('重新整理操作紀錄',()=>void load(1,true));
   title.append(make('h2','操作紀錄'),reload);
-  const intro=make('p','查看已保存的管理操作。細項僅於點擊時讀取，不會自動刷新。','tiny');
+  const intro=make('p','僅顯示最近 7 天的管理操作。點選「查閱細項」可查看變更內容。','tiny');
   const toolbar=make('div','','audit-toolbar'),sizeLabel=make('label','每頁筆數 '),select=make('select');select.setAttribute('aria-label','每頁筆數');
   for(const n of [10,20,50])select.append(new Option(n+' 筆',String(n)));select.value='20';sizeLabel.append(select);
   const status=make('p','','tiny');status.setAttribute('role','status');

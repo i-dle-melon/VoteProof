@@ -5,7 +5,61 @@ import{memberSession,csrfToken}from'../src/lib/auth-session.js';
 import{storageSignature,shaBytes,coldContext}from'../src/lib/cold-storage.js';
 import{fencedRequest}from'../src/lib/prelaunch-reset-fence.js';
 import{publicLeaderboardData}from'../src/lib/public-leaderboards.js';
+import{Miniflare,convertV4MiniflareOptions}from'miniflare';
+import{unstable_splitSqlQuery}from'wrangler';
+import{unfinishedExport}from'../src/lib/manual-r2-cleanup.js';
 const ago=n=>new Date(Date.now()-86400000*n).toISOString();
+
+test('native cleanup confirmation skips expired export items and still blocks live unfinished packages',async t=>{
+ const runtime=new Miniflare(convertV4MiniflareOptions({
+  modules:true,script:'export default{fetch(){return new Response("local")}}',
+  compatibilityDate:'2026-10-07',d1Databases:['DB'],
+ }));
+ t.after(()=>runtime.dispose());
+ const db=await runtime.getD1Database('DB');
+ const schema=fs.readFileSync('migrations/0016_admin_image_exports.sql','utf8');
+ await db.batch([
+  db.prepare('CREATE TABLE members(member_id TEXT PRIMARY KEY)'),
+  db.prepare("INSERT INTO members VALUES('local-owner')"),
+  ...unstable_splitSqlQuery(schema).map(sql=>db.prepare(sql)),
+ ]);
+ const count=24000;
+ await db.batch([
+  db.prepare(`INSERT INTO export_jobs(id,owner_member_id,created_at,expires_at,filters_json,from_utc,to_utc)
+   VALUES('expired','local-owner','2026-10-01','2026-10-02','{}','2026-09-01','2026-10-01'),
+     ('live','local-owner','2026-11-01','2026-12-01','{}','2026-10-01','2026-11-01')`),
+  db.prepare(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<?)
+   INSERT INTO export_job_items(job_id,ordinal,package_no,file_id,case_id,created_at,campaign_id,
+     campaign_name,vote_type,source,review_status,review_stage,content_type,file_size,etag)
+   SELECT 'expired',n,1,'history-'||n,'case-'||n,'2026-09-30','local','Local','Solo','member',
+     'completed','initial','image/png',3,'local-tag' FROM seq`).bind(count),
+  db.prepare(`INSERT INTO export_job_items(job_id,ordinal,package_no,file_id,case_id,created_at,
+   campaign_id,campaign_name,vote_type,source,review_status,review_stage,content_type,file_size,etag)
+   VALUES('live',1,1,'live-proof','case-live','2026-10-30','local','Local','Solo','member',
+    'completed','initial','image/png',3,'local-tag')`),
+ ]);
+ const original=`EXISTS(SELECT 1 FROM export_job_items e JOIN export_jobs j ON j.id=e.job_id
+  LEFT JOIN export_packages pkg ON pkg.job_id=e.job_id AND pkg.number=e.package_no
+  WHERE e.file_id=f.id AND j.expires_at>? AND pkg.status IS NOT 'completed')`;
+ const compare=async(fileId,expected)=>{
+  const probe=sql=>db.prepare(`SELECT (${sql}) AS blocked FROM (SELECT ? AS id) f`)
+   .bind('2026-11-29',fileId).all();
+  const [before,after]=await Promise.all([probe(original),probe(unfinishedExport('?'))]);
+  assert.deepEqual(after.results,before.results);
+  assert.equal(after.results[0].blocked,expected);
+  assert.ok(after.meta.rows_read<30 && after.meta.rows_read*10<before.meta.rows_read);
+  assert.equal(after.meta.rows_written,0);
+  return {before:before.meta.rows_read,after:after.meta.rows_read};
+ };
+ const expired=await compare('history-1',0);
+ const pending=await compare('live-proof',1); // Missing package cannot release a live export.
+ await db.prepare("INSERT INTO export_packages(job_id,number,image_count,total_bytes,status) VALUES('live',1,1,3,'failed')").run();
+ await compare('live-proof',1);
+ await db.prepare("UPDATE export_packages SET status='completed' WHERE job_id='live' AND number=1").run();
+ const complete=await compare('live-proof',0);
+ console.log('LOCAL_NATIVE_CLEANUP_EXPORT_GUARD '+JSON.stringify({expired_items:count,expired,pending,complete}));
+});
+
 test('single cleanup keeps one Operation, all guards and durable receipt; replay never repeats DELETE',async t=>{
  const f=await fixture(t),c=f.cases[0],before=f.sqlite.prepare('SELECT COUNT(*) n FROM prelaunch_reset_operations').get().n;
  const r=await f.call(c,'clean');assert.equal(r.status,200,await r.clone().text());assert.equal((await r.json()).data.state,'deleted');

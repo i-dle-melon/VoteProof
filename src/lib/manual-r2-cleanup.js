@@ -89,9 +89,11 @@ const candidateSafety=({isolatedProofs,legacyOperations,quarantine})=>isolatedPr
  THEN (${isolatedReceipt}) IS NOT NULL AND ${isolatedOperationsSafe}
  ELSE ${legacyOperationsSafe}${legacyOperations?` OR (${reviewedLegacyOperationsSafe(quarantine)} AND (${legacyReceipt}) IS NOT NULL)`:''} END) AND ${capacitySafe}`
  :`${legacyOperationsSafe} AND ${capacitySafe}`;
-const unfinishedExport=until=>`EXISTS(SELECT 1 FROM export_job_items e JOIN export_jobs j ON j.id=e.job_id
+// For one file, probe the (job_id, file_id) index only for live jobs.
+export const unfinishedExport=until=>`EXISTS(SELECT 1 FROM export_jobs j
+ CROSS JOIN export_job_items e ON e.job_id=j.id AND e.file_id=f.id
  LEFT JOIN export_packages pkg ON pkg.job_id=e.job_id AND pkg.number=e.package_no
- WHERE e.file_id=f.id AND j.expires_at>${until} AND pkg.status IS NOT 'completed')`;
+ WHERE j.expires_at>${until} AND pkg.status IS NOT 'completed')`;
 // Build the list from live jobs once, using the job_id prefix of the item index.
 // Probing historical export items by file_id for each candidate scans the export history repeatedly.
 const listedUnfinishedExport=until=>`f.id IN(SELECT e.file_id FROM export_jobs j

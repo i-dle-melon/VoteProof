@@ -6,11 +6,13 @@ import {authDatabase,authKey,authMac} from '../lib/auth-session.js';
 import {equalQueryHash} from '../lib/case-keys.js';
 import {STORAGE,capacityAccountingOnly,uploadCapacityBlocked} from '../lib/storage-capacity.js';
 import {safetyInventorySummary} from '../lib/storage-safety-inventory.js';
+import {backupReadiness} from '../lib/drive-backup-relay.js';
 import {backupNotCleaned} from '../lib/proof-backup-store.js';
 import {encodeCursor} from './admin-validation.js';
 
 const LIMIT=20,WINDOW=1000,SENTINEL=1001,SCHEMA='p1_legacy_0028_v1';
 const SAFETY_FRESH_SECONDS=2*3600;
+const DRIVE_QUOTA_FRESH_SECONDS=3600;
 const invalid=()=>new AdminError(400,'INVALID_HEALTH_QUERY','監控篩選或分頁參數無效。');
 const types=['all','backup','capacity','cleanup','operation'],statuses=['all','pending','manual','resolved'];
 function options(url){
@@ -80,26 +82,56 @@ const summary=adminHandler(async(env,url,request)=>{
 // Present-state probes only. Bound backup lookups even when most jobs refer to
 // cold images and there is no remaining actionable job of that status.
 const backupSignal=status=>`EXISTS(SELECT 1 FROM (
- SELECT file_id FROM proof_backups WHERE status='${status}' AND provider='google_drive' LIMIT 25
+ SELECT file_id FROM proof_backups WHERE status='${status}' AND provider='google_drive'
+ ORDER BY created_at DESC,id DESC LIMIT 25
 ) b WHERE ${backupNotCleaned('b.file_id')}) ${status}`;
+function uploadCheck(settings,storage,now){
+ const lastSuccess=settings.last_submission_at;
+ const evidence=Number.isSafeInteger(lastSuccess)&&lastSuccess>0&&lastSuccess<=now?lastSuccess:null;
+ let state='unknown',message='尚未取得投稿開關。';
+ if(settings.anomaly){state='abnormal';message='容量資料異常。';}
+ else if(storage.blocked){state='abnormal';message='容量保護目前拒絕新寫入。';}
+ else if(settings.submissions_enabled===0){state='paused';message='投稿開關已關閉。';}
+ else if(settings.submissions_enabled===1){state='open';message=evidence?'投稿開關已開放。':'投稿開關已開放，目前沒有成功投稿紀錄。';}
+ return {state,message,last_success_at:evidence};
+}
+function backupCheck(env,signals,quota,now){
+ const readiness=backupReadiness(env);
+ const hasQuota=quota?.state==='known'||quota?.state==='unlimited';
+ const observed=quota?.observed_at;
+ const timestamp=hasQuota&&Number.isSafeInteger(observed)&&observed>0&&observed<=now+120?observed:null;
+ const fresh=timestamp!==null&&now-timestamp<=DRIVE_QUOTA_FRESH_SECONDS;
+ let state='unknown',message='尚未收到可用的 Drive 容量快照。請到「Google Drive 備份」查看同步狀態。';
+ if(!readiness.enabled){state='paused';message='Google Drive 備份已關閉。';}
+ else if(!readiness.ready){state='abnormal';message='Google Drive 備份缺少連線設定。';}
+ else if(signals.blocked){state='abnormal';message='備份程序已暫停，請查看 Google Drive 備份。';}
+ else if(signals.failed){state='abnormal';message='近期工作抽查發現備份失敗，請查看事件或 Google Drive 備份。';}
+ else if(quota?.state==='error'){state='abnormal';message='最近一次 Drive 容量快照取得失敗。請到「Google Drive 備份」查看。';}
+ else if(signals.processing||signals.pending){state='pending';message='近期工作抽查有排隊或處理中的備份。';}
+ else if(fresh){state='connected';message='已收到有效的 Drive 容量快照，近期工作抽查未發現備份異常。';}
+ else if(timestamp!==null){state='stale';message='Drive 容量快照已過期，等待下次同步。';}
+ return {state,message,quota_observed_at:timestamp};
+}
 async function quickSummary(env){
  const now=Math.floor(Date.now()/1000),db=authDatabase(env),r=await db.batch([
-  db.prepare('SELECT k.*,s.submissions_enabled FROM storage_capacity k LEFT JOIN submission_settings s ON s.id=1 WHERE k.id=1'),
+  db.prepare(`SELECT k.*,s.submissions_enabled,
+   (SELECT unixepoch(created_at) FROM cases ORDER BY created_at DESC LIMIT 1) last_submission_at
+   FROM storage_capacity k LEFT JOIN submission_settings s ON s.id=1 WHERE k.id=1`),
   db.prepare(`SELECT ${['failed','processing','pending'].map(backupSignal).join(',')},
-   (SELECT blocked_error_code FROM backup_processor_lock WHERE id=1) blocked`)
- ]),s=r[0].results[0],b=r[1].results[0];
+   (SELECT blocked_error_code FROM backup_processor_lock WHERE id=1) blocked`),
+  db.prepare('SELECT observed_at,state FROM drive_quota_snapshots ORDER BY received_at DESC,rowid DESC LIMIT 1')
+ ]),s=r[0].results[0],b=r[1].results[0],quota=r[2].results[0];
  if(!s)throw new AdminError(503,'ADMIN_SERVICE_UNAVAILABLE','容量狀態尚未取得。');
  const storage=await storageSummary(env,s,now);
  const freshSafety=storage.safety_snapshot?.stale===false;
  const fresh=freshSafety||!storage.snapshot_stale;
- const paused=s.submissions_enabled===0;
  return jsonSuccess({schema_compatibility:SCHEMA,view:'overview',checked_at:now,
   checks:{api:{state:'normal',message:'本次管理API及D1讀取成功；不代表全站每個API都已驗收。'},
-   upload:{state:s.anomaly||storage.blocked?'abnormal':paused?'paused':'unknown',message:s.anomaly?'容量資料異常。':storage.blocked?'容量保護目前拒絕新寫入。':paused?'投稿開關已關閉。':s.submissions_enabled===1?'投稿開關已開放，尚未驗證實際投稿。':'尚未取得投稿開關。'},
+   upload:uploadCheck(s,storage,now),
    storage:{state:s.anomaly?'abnormal':fresh?'normal':'unknown',message:s.anomaly?'容量資料異常。':freshSafety?'最新安全盤點在有效時間內。':fresh?'最近可信的容量盤點仍有效。':'等待新一輪容量盤點。'},
-   backup:{state:b.failed||b.blocked?'abnormal':b.processing||b.pending?'pending':'unknown',message:b.blocked?'備份程序已暫停，請查看 Google Drive 備份。':b.failed?'抽查有備份失敗，請查看事件或 Google Drive 備份。':b.processing||b.pending?'有排隊或處理中的備份。':'抽查未見活躍異常，完整備份狀態待確認。'}},
+   backup:backupCheck(env,b,quota,now)},
   storage,
-  coverage:{upload:'unverified_end_to_end',backup:'registered_jobs_only',legacy_delete_ack:'unknown'},message:'只顯示已取得證據；技術訊號與固定歷史窗口按需載入。'});
+  coverage:{upload:'settings_and_last_case',backup:'recent_jobs_and_quota_snapshot',legacy_delete_ack:'unknown'},message:'只顯示已取得證據；技術訊號與固定歷史窗口按需載入。'});
 }
 const pendingR2="(pending_r2>0 OR (state='unknown' AND r2_writes>0))";
 const sources={

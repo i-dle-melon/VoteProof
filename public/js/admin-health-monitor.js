@@ -1,5 +1,5 @@
 const titles = {api:'網站連線',upload:'圖片投稿',storage:'R2 容量',backup:'Google Drive 備份'};
-const states = {normal:'正常',abnormal:'需處理',unknown:'待確認',paused:'已關閉',pending:'處理中'};
+const states = {normal:'正常',open:'開放投稿',connected:'已連線',stale:'待更新',abnormal:'需處理',unknown:'待確認',paused:'已關閉',pending:'處理中'};
 const eventTypes = {backup:'備份異常',capacity:'容量事件',cleanup:'清理異常',operation:'R2 未決操作'};
 const eventStates = {pending:'待處理',manual:'待人工核對',resolved:'已處理'};
 const eventCodes = {
@@ -87,6 +87,10 @@ export async function renderHealthMonitor({container,request,signal}) {
       const card=el('article','','health-card'),badge=el('strong',states[state],'health-badge');
       badge.dataset.healthState=state;
       card.append(el('h3',title),badge,el('p',value?.message??'尚未取得資料。','tiny'));
+      if(key==='upload'&&number(value?.last_success_at)&&value.last_success_at>0)
+        card.append(el('p','最近成功投稿（台灣） '+when(value.last_success_at),'tiny'));
+      if(key==='backup'&&number(value?.quota_observed_at)&&value.quota_observed_at>0)
+        card.append(el('p','Drive 容量快照（台灣） '+when(value.quota_observed_at),'tiny'));
       cards.append(card);
     }
   }

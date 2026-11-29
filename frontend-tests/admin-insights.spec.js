@@ -13,7 +13,7 @@ async function setup(page,options={}){
   state.insights.push(path+url.search);
   const reply=data=>route.fulfill({contentType:'application/json',body:JSON.stringify({ok:true,data})});
   if(path.endsWith('/points/adjustments')){state.writes.push({body:req.postDataJSON(),headers:req.headers()});if(state.holdWrite)await state.holdWrite;if(state.lostAck)return route.abort();members[0].total_points+=req.postDataJSON().points;return reply({transaction_id:'synthetic-adjustment',points:req.postDataJSON().points});}
-  if(path.endsWith('/summary')&&url.searchParams.get('view')==='overview'){if(state.holdSummary)await state.holdSummary;return reply({schema_compatibility:'p1_legacy_0028_v1',view:'overview',checked_at:1,checks:{api:{state:'normal',message:'管理API本次可讀'},upload:{state:'unknown',message:'沒有真實上傳證據'},storage:{state:'normal',message:'最新安全盤點在有效時間內'},backup:{state:'unknown',message:'資料不完整'}},storage:{used_bytes:69000000,budget_bytes:10000000000,snapshot_stale:true,safety_snapshot:{bytes:1355631,observed_at:1,stale:false}}});}
+  if(path.endsWith('/summary')&&url.searchParams.get('view')==='overview'){if(state.holdSummary)await state.holdSummary;return reply({schema_compatibility:'p1_legacy_0028_v1',view:'overview',checked_at:1,checks:{api:{state:'normal',message:'管理API本次可讀'},upload:{state:'unknown',message:'沒有真實上傳證據'},storage:{state:'normal',message:'最新安全盤點在有效時間內'},backup:{state:'unknown',message:'資料不完整'},...state.healthChecks},storage:{used_bytes:69000000,budget_bytes:10000000000,snapshot_stale:true,safety_snapshot:{bytes:1355631,observed_at:1,stale:false}}});}
   if(path.endsWith('/summary')){if(state.holdSummary)await state.holdSummary;return reply({schema_compatibility:'p1_legacy_0028_v1',checked_at:1,upload_failures:{count:null},backup_failures:{count:2,coverage:'complete_table'},cleanup_failures:{count:null,coverage:'partial_window'},pending_operations:{count:null,legacy_ack_unverified:true,known_signals:{reservations:{count:0,observed_count:0},write_pins:{count:null,observed_count:1}}},storage:{used_bytes:1000,budget_bytes:10000000000,observed_at:1,trusted_until:1,blocked:true,cleanup_mode:'dry-run'}});}
   if(path.endsWith('/events'))return reply({schema_compatibility:'p1_legacy_0028_v1',events:url.searchParams.get('type')==='operation'?[]:[{id:'audit:1',created_at:1790812800,type:'capacity',code:'alert_ambiguous',status:'manual'}],next_cursor:null,coverage:url.searchParams.get('type')==='operation'?'unsupported':'partial_window',message:'僅已記錄窗口；舊 DELETE／ACK UNKNOWN。'});
   if(path.endsWith('/transactions'))return reply({transactions:[{created_at:'2026-10-01T00:00:00.000Z',category:'manual_adjustment',points:10,reason:'測試紀錄'}],next_cursor:null});
@@ -74,6 +74,25 @@ test('health refresh is serialized, manual only, and stops after navigation and 
  await page.clock.runFor(180000);expect(summaries()).toBe(2);
  await tab(page,'工作總覽');const before=s.insights.length;await page.clock.runFor(60000);expect(s.insights.length).toBe(before);
  await tab(page,'系統健康監控');s.elevationUntil=0;await root(page).getByRole('button',{name:'立即更新',exact:true}).click();await expect(page.locator('#admin-gate')).toBeVisible();const stopped=s.insights.length;await page.clock.runFor(60000);expect(s.insights.length).toBe(stopped);
+});
+
+test('health cards show the scope and times of positive evidence, and show stale Drive data after refresh',async({page})=>{
+ const s=await setup(page);
+ s.healthChecks={
+  upload:{state:'open',message:'投稿開關已開放。',last_success_at:1790812800},
+  backup:{state:'connected',message:'已收到有效的 Drive 容量快照。',quota_observed_at:1790816400},
+ };
+ await tab(page,'系統健康監控');
+ const upload=root(page).locator('.health-card').filter({has:page.getByRole('heading',{name:'圖片投稿',exact:true})});
+ const backup=root(page).locator('.health-card').filter({has:page.getByRole('heading',{name:'Google Drive 備份',exact:true})});
+ await expect(upload.locator('.health-badge')).toHaveText('開放投稿');
+ await expect(upload).toContainText('最近成功投稿（台灣）');
+ await expect(backup.locator('.health-badge')).toHaveText('已連線');
+ await expect(backup).toContainText('Drive 容量快照（台灣）');
+ s.healthChecks.backup={...s.healthChecks.backup,state:'stale',message:'Drive 容量快照已過期，等待下次同步。'};
+ await root(page).getByRole('button',{name:'立即更新',exact:true}).click();
+ await expect(backup.locator('.health-badge')).toHaveText('待更新');
+ await expect(backup).toContainText('Drive 容量快照已過期');
 });
 
 test('reviewer cannot access either P1 tab',async({page})=>{

@@ -15,6 +15,16 @@ const element = (tag, text, className) => {
 const memberDate = value => { const d = new Date(value); return Number.isFinite(d.valueOf()) ? d.toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour12: false }) : "—"; };
 const statuses = { pending: "待審核", approved: "已通過", completed: "已完成", rejected: "未通過", duplicate: "重複投稿", revoked: "已撤銷" };
 const authViews = ["register", "login", "recover", "google", "security"];
+const memberAuthFields = [
+  "member-auth-method", "member-google-state", "member-password-state",
+  "member-totp-state", "member-recovery-state", "member-trusted-state",
+];
+function setMemberAuthField(id, text, tone = "") {
+  const field = $(id);
+  field.textContent = text;
+  field.classList.toggle("is-confirmed", tone === "confirmed");
+  field.classList.toggle("is-attention", tone === "attention");
+}
 
 export function memberUI({ changed = () => {}, summaryChanged=()=>{}, campaignName = () => "活動資訊目前無法取得" } = {}) {
   let view = "", epoch = 0, busy = false, controller = new AbortController();
@@ -89,7 +99,9 @@ export function memberUI({ changed = () => {}, summaryChanged=()=>{}, campaignNa
       $("member-avatar").textContent = [...(member.nickname || "")][0] || "◎"; $("member-profile-name").textContent = member.nickname; $("member-profile-player").textContent = member.player_id ? "粉絲 ID · " + member.player_id : "尚未設定粉絲 ID";
       const newOwner = profileSnapshot?.member_id !== member.member_id;
       if (newOwner) {
-        $("member-public-rank").textContent="—";$("member-trusted-state").textContent="正在確認…";
+        $("member-public-rank").textContent="—";
+        for(const id of memberAuthFields)setMemberAuthField(id,"正在確認…");
+        $("member-auth-status").textContent="";
         $("member-record-total").textContent = "—";pendingCaseId=null;casesCursor=null;
         for(const id of ["member-cases","owned-cases","member-case-fields","owned-case-fields"])$(id).replaceChildren();
         $("member-case-detail").hidden=$("owned-case-detail").hidden=true;
@@ -599,16 +611,31 @@ export function memberUI({ changed = () => {}, summaryChanged=()=>{}, campaignNa
     finally { if (casesBusy === sequence) { casesBusy = null; $("member-cases-more").disabled = $("owned-cases-more").disabled = false; } }
   }
   async function loadMemberMethods(owner,sequence){
-    $("member-auth-status").textContent='正在確認登入方式…';
-    try{const data=await session.request('/api/auth/login-security');if(!sameMember(owner,sequence))return;
-      $("member-auth-method").textContent=data.current_method==='google'?'Google':data.current_method==='password'?'信箱 / 密碼':'已登入';
-      $("member-google-state").textContent=data.google.connected?'已連結':'未連結';
-      $("member-password-state").textContent=data.password.configured?'已設定':'未設定';
-      $("member-totp-state").textContent=data.authenticator.configured?'已設定':'尚未設定';
-      $("member-recovery-state").textContent=Number.isInteger(data.recovery?.remaining)?'尚有 '+data.recovery.remaining+' 組':'可至安全性設定管理';
-      $("member-auth-status").textContent='Google 一般登入不需 TOTP；管理權限一律需近期 MFA。';
-      void session.request('/api/auth/trusted-devices').then(devices=>{if(sameMember(owner,sequence))$("member-trusted-state").textContent=devices.devices.length?`${devices.devices.length} 個信任裝置`:"沒有信任裝置";}).catch(()=>{if(sameMember(owner,sequence))$("member-trusted-state").textContent="暫時無法取得";});
-    }catch{if(sameMember(owner,sequence)){for(const id of ['member-auth-method','member-google-state','member-password-state','member-totp-state','member-recovery-state','member-trusted-state'])$(id).textContent='暫時無法取得';$("member-auth-status").textContent='登入方式暫時無法取得，請至安全性設定重新載入。';}}
+    $("member-auth-status").textContent = "正在確認登入方式…";
+    try {
+      const data = await session.request("/api/auth/login-security");
+      if (!sameMember(owner,sequence)) return;
+      const {current_method:method, google, password, authenticator, recovery} = data;
+      setMemberAuthField("member-auth-method", method === "google" ? "Google" : method === "password" ? "信箱 / 密碼" : "已登入");
+      setMemberAuthField("member-google-state", google.connected ? "已連結" : "未連結", google.connected ? "confirmed" : "");
+      setMemberAuthField("member-password-state", password.configured ? "已設定" : "未設定", password.configured ? "confirmed" : "");
+      setMemberAuthField("member-totp-state", authenticator.configured ? "已設定" : "未設定", authenticator.configured ? "confirmed" : "");
+      const count = recovery?.remaining;
+      if (Number.isInteger(count) && count >= 0)
+        setMemberAuthField("member-recovery-state", `剩餘 ${count} 組`, count > 0 ? "confirmed" : authenticator.configured ? "attention" : "");
+      else setMemberAuthField("member-recovery-state", "未提供");
+      $("member-auth-status").textContent = "一般 Google 登入免驗證器。管理操作須近期通過多因素驗證。";
+      void session.request("/api/auth/trusted-devices").then(({devices}) => {
+        if (!sameMember(owner,sequence)) return;
+        setMemberAuthField("member-trusted-state", devices.length ? `${devices.length} 個信任裝置` : "沒有信任裝置", devices.length ? "confirmed" : "");
+      }).catch(() => {
+        if (sameMember(owner,sequence)) setMemberAuthField("member-trusted-state", "暫時無法取得", "attention");
+      });
+    } catch {
+      if (!sameMember(owner,sequence)) return;
+      for (const id of memberAuthFields) setMemberAuthField(id, "暫時無法取得", "attention");
+      $("member-auth-status").textContent = "登入狀態暫時無法取得，可前往「登入與安全」重新確認。";
+    }
   }
   async function loadMember() {
     const sequence = ++memberEpoch;

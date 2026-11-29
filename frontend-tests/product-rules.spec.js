@@ -14,6 +14,23 @@ test('shared member profile has immutable fan ID and nonblocking duplicate nickn
  await expect(page.locator('#member-profile-name')).toHaveText('葉子改名');
  await expect(page.locator('#profile-nickname-warning')).toBeVisible();
 });
+test('member profile separates ranking and sign-in from compact security status on small screens',async({page})=>{
+ const profile=page.locator('#profile-form');
+ const overview=profile.locator('.member-profile-overview');
+ const security=profile.locator('.member-security-panel');
+ for(const [width,theme] of [[320,'dark'],[390,'light'],[1440,'dark']]){
+  await page.setViewportSize({width,height:900});
+  await page.goto(scene({theme},'member'));await ready(page);
+  await expect(overview.locator('dt')).toHaveText(['公開榜位置','登入方式']);
+  await expect(overview.locator('dd')).toHaveText(['尚未上榜','Google']);
+  await expect(security.locator('dt')).toHaveText(['Google','密碼','驗證器','復原碼','信任裝置']);
+  await expect(security.locator('dd')).toHaveText(['已連結','已設定','已設定','剩餘 8 組','1 個信任裝置']);
+  await expect(security.locator('#member-google-state')).toHaveClass(/is-confirmed/);
+  await expect(security.getByRole('link',{name:'登入與安全',exact:true})).toHaveAttribute('href','#security');
+  expect((await security.boundingBox()).height).toBeLessThan(270);
+  expect(await profile.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+ }
+});
 test('anonymous form selects campaign without classification or identity inputs',async({page})=>{
  await page.goto(scene({identity:'guest'},'submit'));await ready(page);
  await expect(page.locator('#nickname')).toBeHidden();await expect(page.locator('#player-id')).toBeHidden();

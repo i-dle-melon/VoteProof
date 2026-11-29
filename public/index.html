@@ -1145,38 +1145,45 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
               <div class="grid grid-2">
                 <form class="card form-card" id="profile-form" novalidate>
                   <h2>會員資料</h2>
-                  <dl class="security-summary" id="member-auth-summary">
+                  <dl class="member-profile-overview">
                     <div>
                       <dt>公開榜位置</dt>
                       <dd id="member-public-rank">—</dd>
                     </div>
                     <div>
-                      <dt>信任裝置</dt>
-                      <dd id="member-trusted-state">正在確認…</dd>
-                    </div>
-                    <div>
                       <dt>登入方式</dt>
                       <dd id="member-auth-method">正在確認…</dd>
                     </div>
-                    <div>
-                      <dt>Google</dt>
-                      <dd id="member-google-state">正在確認…</dd>
-                    </div>
-                    <div>
-                      <dt>密碼</dt>
-                      <dd id="member-password-state">正在確認…</dd>
-                    </div>
-                    <div>
-                      <dt>Authenticator</dt>
-                      <dd id="member-totp-state">正在確認…</dd>
-                    </div>
-                    <div>
-                      <dt>復原碼</dt>
-                      <dd id="member-recovery-state">正在確認…</dd>
-                    </div>
                   </dl>
-                  <p id="member-auth-status" role="status"></p>
-                  <a class="btn btn-white" href="#security">登入與安全</a>
+                  <section class="member-security-panel">
+                    <header class="member-security-heading">
+                      <h3>帳號安全</h3>
+                      <a class="member-security-link" href="#security">登入與安全 <span aria-hidden="true">›</span></a>
+                    </header>
+                    <dl class="member-security-list" id="member-auth-summary">
+                      <div>
+                        <dt>Google</dt>
+                        <dd class="member-security-value" id="member-google-state">正在確認…</dd>
+                      </div>
+                      <div>
+                        <dt>密碼</dt>
+                        <dd class="member-security-value" id="member-password-state">正在確認…</dd>
+                      </div>
+                      <div>
+                        <dt>驗證器</dt>
+                        <dd class="member-security-value" id="member-totp-state">正在確認…</dd>
+                      </div>
+                      <div>
+                        <dt>復原碼</dt>
+                        <dd class="member-security-value" id="member-recovery-state">正在確認…</dd>
+                      </div>
+                      <div class="member-security-devices">
+                        <dt>信任裝置</dt>
+                        <dd class="member-security-value" id="member-trusted-state">正在確認…</dd>
+                      </div>
+                    </dl>
+                    <p class="member-security-note" id="member-auth-status" role="status"></p>
+                  </section>
                   <p class="tiny">粉絲 ID：<span id="member-id"></span></p>
                   <div class="field">
                     <label for="profile-nickname">暱稱</label

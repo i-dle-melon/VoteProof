@@ -13,10 +13,13 @@ export function renderStorage(container, data, { node, button, mutate, reload, r
   // Google labels binary quota units as GB; R2's management budget remains decimal.
   const driveGb = (n) => (Number.isFinite(n) ? (n / 1024 ** 3).toFixed(2) + " GB" : "未知");
   const time = (n) => (n ? new Date(n * 1000).toLocaleString("zh-TW") : "尚無資料");
+  const observing = data.upload_policy === "observe";
+  const safety = data.safety_inventory;
+  const showLedger = !observing || !safety;
   section.append(
     node("p", "R2 管理預算 " + gb(data.budget?.budget) + "（十進位，非 R2 硬容量上限）"),
   );
-  section.append(
+  if (showLedger) section.append(
     node(
       "p",
       "已用 " +
@@ -27,7 +30,6 @@ export function renderStorage(container, data, { node, button, mutate, reload, r
         time(data.observed_at),
     ),
   );
-  const observing = data.upload_policy === "observe";
   let status = observing ? "容量保護採觀察模式，投稿開關獨立控制。" : "容量閘門正常，投稿開關獨立控制。";
   if (data.blocked) {
     if (data.anomaly) status = "容量帳本異常，暫時停止圖片上傳。";
@@ -35,7 +37,6 @@ export function renderStorage(container, data, { node, button, mutate, reload, r
     else status = "目前儲存空間不足，暫時停止圖片上傳，請稍後再試。";
   }
   section.append(node("p", status, data.blocked ? "notice warn" : "notice"));
-  const safety = data.safety_inventory;
   if (safety) {
     section.append(node("h4", "自動安全盤點"));
     if (safety.latest) {
@@ -49,7 +50,7 @@ export function renderStorage(container, data, { node, button, mutate, reload, r
     else if (safety.state === "waiting") section.append(node("p",
       safety.latest ? "等待下輪盤點。" : "等待首次盤點。", "tiny"));
   }
-  if (data.inventory_invalidated || data.snapshot_stale) {
+  if (showLedger && (data.inventory_invalidated || data.snapshot_stale)) {
     const snapshotStatus = data.inventory_invalidated ? "R2 盤點已失效。" : "R2 盤點快照已過期。";
     section.append(node("p", snapshotStatus + "目前顯示帳本用量。", observing && !data.blocked ? "tiny" : "notice warn"));
   }

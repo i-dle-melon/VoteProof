@@ -34,26 +34,36 @@ const safeJob = row => { const route = source(row); return { backup_id:row.id,ca
   lease_token:row.lease_token,attempt:row.attempts,lease_until:row.lease_until,root_folder_id:row.root_folder_id,
   campaign_key:route.campaignKey,date_key:route.dateKey,campaign_name:route.campaignName,date:route.day,
   drive_file_id:row.drive_file_id,drive_folder_id:row.drive_folder_id }; };
+const queueSource = indexed => indexed
+  ? 'drive_backup_queue q CROSS JOIN proof_backups ON proof_backups.id=q.backup_id'
+  : 'proof_backups';
+
 async function claim(env, _url, request) {
   const v=await readUploadJson(request);exact(v,['request_id','root_folder_id']);if(!UUID_PATTERN.test(v.request_id??''))fail(400,'INVALID_RELAY_REQUEST');idValue(v.root_folder_id);
   const db=env.DB,now=seconds();
   // Only the genuinely empty path is read-only. Include all existing request
   // IDs (root/replay checks still apply) and expired exhausted leases. A job
   // arriving after this read is picked up by the next poll; no lease is lost.
-  const peek=async available=>({available,work:await db.prepare(`SELECT b.id,b.status,b.attempts,b.next_attempt_at,b.lease_until,b.root_folder_id
+  const peek=async (available,from)=>({available,from,work:await db.prepare(`SELECT b.id,b.status,b.attempts,b.next_attempt_at,b.lease_until,b.root_folder_id
     FROM (SELECT 1) anchor LEFT JOIN proof_backups b ON b.lease_token=? WHERE b.id IS NOT NULL OR
-    EXISTS(SELECT 1 FROM proof_backups WHERE status='processing' AND lease_until<=? AND attempts>=? AND ${available}) OR
-    EXISTS(SELECT 1 FROM proof_backups WHERE attempts<? AND
+    EXISTS(SELECT 1 FROM ${from} WHERE status='processing' AND lease_until<=? AND attempts>=? AND ${available}) OR
+    EXISTS(SELECT 1 FROM ${from} WHERE attempts<? AND
       ((status IN('pending','failed') AND next_attempt_at IS NOT NULL AND next_attempt_at<=?)
        OR (status='processing' AND lease_until<=?)) AND (root_folder_id IS NULL OR root_folder_id=?) AND ${available})`)
     .bind(v.request_id,now,MAX_BACKUP_ATTEMPTS,MAX_BACKUP_ATTEMPTS,now,now,v.root_folder_id).first()});
-  const {available,work}=await legacyProofMetadata(db,()=>peek(backupSourceAvailable),()=>peek('1=1'));
+  const {available,from,work}=await legacyProofMetadata(db,async()=>{
+    try { return await peek(backupSourceAvailable,queueSource(true)); }
+    catch(error) {
+      if(!/no such table:\s*(?:main\.)?drive_backup_queue\b/i.test(String(error)))throw error;
+      return peek(backupSourceAvailable,queueSource(false));
+    }
+  },()=>peek('1=1',queueSource(false)));
   if(!work)return jsonSuccess({state:'idle'});
   // Bound maintenance to one exhausted lease per tick. Same terminal policy as
   // claimBackupStatement: no ninth attempt, no retry, sanitized INTERNAL fallback.
   await db.prepare(`UPDATE proof_backups SET status='failed',next_attempt_at=NULL,
     lease_token=NULL,lease_until=NULL,last_error_code=coalesce(last_error_code,'INTERNAL'),version=version+1
-    WHERE id IN (SELECT id FROM proof_backups WHERE status='processing' AND lease_until<=?
+    WHERE id IN (SELECT id FROM ${from} WHERE status='processing' AND lease_until<=?
       AND attempts>=? AND ${available} ORDER BY lease_until,id LIMIT 1)`).bind(now,MAX_BACKUP_ATTEMPTS).run();
   let row=work.id?work:null;
   if(row){
@@ -65,7 +75,7 @@ async function claim(env, _url, request) {
   const selected=row?.id;
   const eligible=`attempts<${MAX_BACKUP_ATTEMPTS} AND ((status IN('pending','failed') AND next_attempt_at IS NOT NULL AND next_attempt_at<=?) OR (status='processing' AND lease_until<=?)) AND ${available}`;
   const sql=`UPDATE proof_backups SET status='processing',attempts=attempts+1,lease_token=?,lease_until=?,started_at=?,last_error_code=NULL,
-    root_folder_id=coalesce(root_folder_id,?),version=version+1 WHERE id=${selected?'?':`(SELECT id FROM proof_backups WHERE ${eligible} AND (root_folder_id IS NULL OR root_folder_id=?) ORDER BY created_at,id LIMIT 1)`}
+    root_folder_id=coalesce(root_folder_id,?),version=version+1 WHERE id=${selected?'?':`(SELECT id FROM ${from} WHERE ${eligible} AND (root_folder_id IS NULL OR root_folder_id=?) ORDER BY created_at,id LIMIT 1)`}
     ${selected?`AND ${eligible}`:''} AND (root_folder_id IS NULL OR root_folder_id=?)
     AND NOT EXISTS(SELECT 1 FROM proof_backups WHERE lease_token=? ${selected?'AND id!=?':''})
     AND NOT EXISTS(SELECT 1 FROM backup_processor_lock WHERE id=1 AND (blocked_error_code IS NOT NULL OR lease_until>?)) RETURNING id`;
@@ -102,9 +112,10 @@ async function complete(env,url,request){
   if(!row.drive_file_id||!row.drive_folder_id||v.drive_file_id!==row.drive_file_id||v.drive_folder_id!==row.drive_folder_id||m.name!==route.name||m.size!==row.source_size||m.mime!==row.source_mime||
     !Array.isArray(m.parents)||m.parents.length!==1||m.parents[0]!==row.drive_folder_id||m.appProperties.source!=='voteproof'||m.appProperties.storage_source!=='r2'||m.appProperties.voteproof_case_id!==row.case_id||m.appProperties.voteproof_proof_id!==row.file_id)fail(409,'RELAY_VERIFICATION_FAILED');
   if(row.status==='confirmed')return jsonSuccess({state:'already_confirmed',backup_id:id});
-  const write=await env.DB.prepare(`UPDATE proof_backups SET status='confirmed',completed_at=?,next_attempt_at=NULL,lease_until=NULL,last_error_code=NULL,version=version+1
-    WHERE id=? AND status='processing' AND lease_token=? AND attempts=? AND lease_until>?`).bind(seconds(),id,v.lease_token,v.attempt,seconds()).run();
-  if(write.meta.changes!==1)fail(409,'RELAY_LEASE_EXPIRED');return jsonSuccess({state:'confirmed',backup_id:id});
+  // D1 also counts trigger writes in meta.changes; the returned ID is the job receipt.
+  const confirmed=await env.DB.prepare(`UPDATE proof_backups SET status='confirmed',completed_at=?,next_attempt_at=NULL,lease_until=NULL,last_error_code=NULL,version=version+1
+    WHERE id=? AND status='processing' AND lease_token=? AND attempts=? AND lease_until>? RETURNING id`).bind(seconds(),id,v.lease_token,v.attempt,seconds()).first('id');
+  if(confirmed!==id)fail(409,'RELAY_LEASE_EXPIRED');return jsonSuccess({state:'confirmed',backup_id:id});
 }
 const retryable=new Set(['NETWORK','RATE_LIMIT','GOOGLE_UNAVAILABLE','UPLOAD_INCOMPLETE']),permanent=new Set(['DRIVE_ACCESS_DENIED','DRIVE_FULL','ROOT_INACCESSIBLE','CONFIG_MISSING','VERIFY_FAILED','SOURCE_MISSING','SOURCE_CHANGED','INVALID_SOURCE','INTERNAL']);
 async function failed(env,url,request){

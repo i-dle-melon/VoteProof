@@ -16,7 +16,7 @@ export const backupJobVisible = `(b.status='confirmed' OR ${backupNotCleaned('b.
 export const backupInsert = (db, fileId, now, guard = '1=1', bindings = []) => db.prepare(`INSERT INTO proof_backups
   (id,file_id,provider,source_object_key,source_size,source_mime,source_etag,created_at,next_attempt_at)
   SELECT ?,f.id,'google_drive',f.object_key,f.size,f.content_type,f.etag,?,? FROM case_files f JOIN cases c ON c.id=f.case_id
-  WHERE f.id=? AND f.etag IS NOT NULL AND ${guard} ON CONFLICT(file_id,provider) DO NOTHING`)
+  WHERE f.id=? AND f.etag IS NOT NULL AND ${guard} ON CONFLICT(file_id,provider) DO NOTHING RETURNING id`)
   .bind(crypto.randomUUID(), now, now, fileId, ...bindings);
 export async function ensureCaseBackups(env, caseInternalId, committedFiles) {
   if (!backupReadiness(env).ready) return;
@@ -63,7 +63,7 @@ export async function backfillBackups(env, { dryRun = true, ...page } = {}) {
   let enqueued = 0;
   if (!dryRun && result.ready.length) {
     const writes = await env.DB.batch(result.ready.map(id => backupInsert(env.DB, id, seconds(), backupSourceAvailableFor('f.id'))));
-    enqueued = writes.reduce((n, r) => n + r.meta.changes, 0);
+    enqueued = writes.reduce((n, r) => n + r.results.length, 0);
   }
   return { ...result, dry_run: dryRun, enqueued };
 }

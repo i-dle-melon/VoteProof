@@ -1,17 +1,26 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { unstable_splitSqlQuery } from 'wrangler';
 import { localAdminRuntime } from '../scripts/lib/local-admin-runtime.mjs';
 import { ensureCaseBackups, seconds, MAX_BACKUP_ATTEMPTS } from '../src/lib/proof-backup-store.js';
 import { backupReadiness } from '../src/lib/drive-backup-relay.js';
 import { countDatabase, driveConfigFixture } from '../scripts/lib/drive-backup-fixture.mjs';
+import { internalBackupRoute } from '../src/api/internal-drive-backups.js';
 import worker from '../src/index.js';
 
 let h;
 const secret = randomBytes(32).toString('hex'), root = 'isolated_root';
 const config = () => ({ GOOGLE_DRIVE_BACKUP_ENABLED: 'true', DRIVE_BACKUP_RELAY_SECRET: secret });
 const env = () => ({ ...h.local.authConfig, ...config(), DB: h.local.db, PROOFS_BUCKET: h.local.bucket });
-before(async () => { h = await localAdminRuntime(); });
+const queueMigration='migrations-drive-backup-queue/0001_backup_queue.sql';
+const install=async(db,file)=>db.batch(unstable_splitSqlQuery(await readFile(file,'utf8')).map(sql=>db.prepare(sql)));
+before(async () => {
+  h = await localAdminRuntime();
+  await install(h.local.db,queueMigration);
+});
 after(async () => { await h.local.runtime.dispose(); });
 const lookup = id => h.local.db.prepare('SELECT * FROM proof_backups WHERE id=?').bind(id).first();
 async function fresh(count = 1) {
@@ -131,6 +140,90 @@ test('claim idle, exactly one per request, active lease excluded, request replay
   assert.equal((await claim()).data.state, 'idle');
   await h.local.db.prepare('UPDATE proof_backups SET next_attempt_at=? WHERE id!=?').bind(seconds() - 1, job.backup_id).run();
   assert.equal((await claim()).data.job.backup_id, rows.find(r => r.id !== job.backup_id).id);
+});
+
+test('indexed queue follows R2 protection, rollback and job state without changing backup records', async () => {
+  const [row]=await fresh();
+  const db=h.local.db;
+  const inQueue=()=>db.prepare('SELECT backup_id FROM drive_backup_queue WHERE backup_id=?').bind(row.id).first('backup_id');
+  const hold=db.prepare("INSERT INTO cold_proofs(file_id,state,updated_at) VALUES(?,'verifying',?)").bind(row.file_id,seconds());
+  assert.equal(await inQueue(),row.id);
+  await assert.rejects(db.batch([hold,db.prepare('SELECT * FROM local_intentional_failure')]));
+  assert.equal(await inQueue(),row.id);
+  await hold.run();
+  assert.equal(await inQueue(),null);
+  assert.deepEqual(await lookup(row.id),row);
+  assert.equal((await claim()).data.state,'idle');
+  const setState=state=>db.prepare('UPDATE cold_proofs SET state=? WHERE file_id=?').bind(state,row.file_id).run();
+  await setState('blocked');
+  assert.equal(await inQueue(),row.id);
+  await setState('cold');
+  assert.equal(await inQueue(),null);
+  assert.equal((await claim()).data.state,'idle');
+  await db.prepare('DELETE FROM cold_proofs WHERE file_id=?').bind(row.file_id).run();
+  assert.equal(await inQueue(),row.id);
+  const claimed=(await claim()).data.job;
+  assert.equal(claimed.backup_id,row.id);
+  assert.equal(await inQueue(),row.id);
+  const r=await api('failed',{...receipt(claimed),error_code:'SOURCE_MISSING'},{id:row.id});
+  assert.equal(r.data.state,'failed');
+  assert.equal(await inQueue(),null);
+});
+
+test('native idle claim skips 13,084 cold pending jobs using the installed queue',async t=>{
+  const runtime=new Miniflare(convertV4MiniflareOptions({
+    modules:true,script:'export default{fetch(){return new Response("local")}}',
+    compatibilityDate:'2026-10-07',d1Databases:['DB'],
+  }));
+  t.after(()=>runtime.dispose());
+  const db=await runtime.getD1Database('DB');
+  await db.batch([
+    db.prepare('CREATE TABLE case_files(id TEXT PRIMARY KEY)'),
+    db.prepare('CREATE TABLE members(member_id TEXT PRIMARY KEY)'),
+    db.prepare('CREATE TABLE cold_proofs(file_id TEXT PRIMARY KEY REFERENCES case_files(id),state TEXT NOT NULL)'),
+  ]);
+  await install(db,'migrations/0010_google_drive_backups.sql');
+  await install(db,'migrations/0011_drive_backup_relay_lease_index.sql');
+  const pending=13084,confirmed=8339;
+  const seq=`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<?)`;
+  await db.batch([
+    db.prepare(seq+" INSERT INTO case_files SELECT 'file-'||n FROM seq").bind(pending+confirmed),
+    db.prepare(seq+" INSERT INTO cold_proofs SELECT 'file-'||n,'cold' FROM seq").bind(pending),
+    db.prepare(seq+` INSERT INTO proof_backups (id,file_id,provider,status,source_object_key,source_size,source_mime,source_etag,
+      drive_file_id,drive_folder_id,next_attempt_at,created_at,completed_at)
+      SELECT 'job-'||n,'file-'||n,'google_drive',CASE WHEN n<=? THEN 'pending' ELSE 'confirmed' END,
+        'synthetic-object-'||n,3,'image/png','local-etag',CASE WHEN n>? THEN 'drive-'||n END,
+        CASE WHEN n>? THEN 'local-folder' END,CASE WHEN n<=? THEN 1 END,1,CASE WHEN n>? THEN 2 END FROM seq`)
+      .bind(pending+confirmed,pending,pending,pending,pending,pending),
+  ]);
+  const url=new URL('https://voteproof.example/api/internal/drive-backup/claim');
+  const {handler}=internalBackupRoute(url.pathname);
+  async function measure(){
+    const meta=[];
+    const measured={prepare(sql){
+      const prepared=db.prepare(sql);
+      return {bind(...args){return {async first(){
+        const r=await prepared.bind(...args).all();
+        meta.push(r.meta);
+        return r.results[0]??null;
+      }};}};
+    }};
+    const response=await handler({...config(),DB:measured},url,new Request(url,{
+      method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify(claimBody()),
+    }));
+    assert.equal(response.status,200);
+    assert.deepEqual((await response.json()).data,{state:'idle'});
+    assert.equal(meta.length,1);
+    return meta[0];
+  }
+  const before=await measure();
+  await install(db,queueMigration);
+  const after=await measure();
+  assert.equal(before.rows_written,0);
+  assert.equal(after.rows_written,0);
+  assert.ok(before.rows_read>=pending);
+  assert.ok(after.rows_read<=10);
+  console.log('LOCAL_NATIVE_DRIVE_IDLE '+JSON.stringify({pending,confirmed,before:before.rows_read,after:after.rows_read}));
 });
 
 test('concurrent same-request/different-request claim races never lease one proof twice', async () => {

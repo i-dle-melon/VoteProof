@@ -94,11 +94,11 @@ const backfill = adminHandler(async (env, _url, request) => {
       env.DB.prepare(`INSERT INTO proof_backups(id,file_id,provider,source_object_key,source_size,source_mime,source_etag,created_at,next_attempt_at)
         SELECT f.id,f.id,'google_drive',object_key,size,content_type,etag,?,? FROM case_files f
         WHERE f.id IN (${ids.length ? ids.map(() => '?').join(',') : 'NULL'}) AND etag IS NOT NULL AND ${backupSourceAvailableFor('f.id')}
-        ON CONFLICT(file_id,provider) DO NOTHING`).bind(now, now, ...ids),
+        ON CONFLICT(file_id,provider) DO NOTHING RETURNING id`).bind(now, now, ...ids),
       env.DB.prepare(`INSERT INTO backup_admin_audit(id,created_at,admin_member_id,action,target_id,affected_count)
         VALUES(?,?,?,'backfill',?,changes())`).bind(marker, now, actor.member.member_id, marker),
     ]);
-    enqueued = writes[1].meta.changes;
+    enqueued = writes[1].results.length;
   }
   return jsonSuccess({ ...result, dry_run: input.dry_run, enqueued });
 });

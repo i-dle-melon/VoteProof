@@ -126,10 +126,10 @@ export async function processBackups(env, { fetcher = fetch, maxJobs = MAX_BACKU
       await drive.upload(job, route.name, job.drive_folder_id, row.case_id, object);
       verifyBackup(await drive.metadata(job.drive_file_id), job, row.case_id);
     }
-    const result = await db.prepare(`UPDATE proof_backups SET status='confirmed',completed_at=?,next_attempt_at=NULL,
+    const confirmed = await db.prepare(`UPDATE proof_backups SET status='confirmed',completed_at=?,next_attempt_at=NULL,
       lease_token=NULL,lease_until=NULL,last_error_code=NULL,version=version+1 WHERE id=? AND status='processing' AND lease_token=? AND lease_until>?
-      ${actor ? 'AND ' + ELEVATED_AUTH_GUARD : ''}`).bind(seconds(), job.id, job.lease_token, seconds(), ...(actor ? actorBindings(actor) : [])).run();
-    if (result.meta.changes !== 1) throw new BackupError('INTERNAL', true);
+      ${actor ? 'AND ' + ELEVATED_AUTH_GUARD : ''} RETURNING id`).bind(seconds(), job.id, job.lease_token, seconds(), ...(actor ? actorBindings(actor) : [])).first('id');
+    if (confirmed !== job.id) throw new BackupError('INTERNAL', true);
     return { id: job.id, processed: 1, confirmed: 1, state: 'complete' };
   } catch (e) {
     try {

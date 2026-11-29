@@ -1,13 +1,19 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { unstable_splitSqlQuery } from 'wrangler';
 import { localAdminRuntime } from '../scripts/lib/local-admin-runtime.mjs';
 import { ensureCaseBackups, backfillBackups, claimBackup, seconds, backoff } from '../src/lib/proof-backup-store.js';
 import { processBackups, backupRoute } from '../src/lib/proof-backup-processor.js';
 import { DriveClient, BackupError, DRIVE_SCOPE, FOLDER_MIME } from '../src/lib/google-drive.js';
 import worker from '../src/index.js';
 let h;
-before(async () => { h = await localAdminRuntime(); });
+before(async () => {
+  h = await localAdminRuntime();
+  const sql = await readFile('migrations-drive-backup-queue/0001_backup_queue.sql','utf8');
+  await h.local.db.batch(unstable_splitSqlQuery(sql).map(statement => h.local.db.prepare(statement)));
+});
 after(async () => { await h.local.runtime.dispose(); });
 const config = () => ({ DRIVE_BACKUP_TRANSPORT:'worker_oauth_legacy', GOOGLE_DRIVE_BACKUP_ENABLED: 'true', GOOGLE_DRIVE_CLIENT_ID: randomBytes(12).toString('hex'),
   GOOGLE_DRIVE_CLIENT_SECRET: randomBytes(24).toString('hex'), GOOGLE_DRIVE_REFRESH_TOKEN: randomBytes(32).toString('hex'), GOOGLE_DRIVE_ROOT_FOLDER_ID: 'local_root' });

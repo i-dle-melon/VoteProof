@@ -8,6 +8,24 @@ below describe the retained deprecated direct Worker OAuth comparison/rollback
 path, which additionally requires explicit `DRIVE_BACKUP_TRANSPORT=worker_oauth_legacy`.
 Do not use these historical instructions to activate Production.
 
+## D1 queue lookup optimization
+
+The relay can read a derived queue of potentially runnable jobs instead of
+scanning old backup rows for each poll. The original backup records remain
+authoritative. D1 triggers maintain the queue in the same transaction as a
+job state or R2 source state change. Claim eligibility, lease limits and R2
+source verification still read the original records.
+
+Deploy the new Worker and verify it is serving all traffic before installing
+`migrations-drive-backup-queue/0001_backup_queue.sql` in one D1 transaction.
+Older Workers use D1's aggregate change count as the completion receipt and
+must be replaced before queue triggers start writing. The new Worker works
+with the original lookup until the queue is installed. After installation,
+verify the queue and its view agree in both directions, then check the relay's
+next scheduled poll. No Apps Script or R2 configuration changes are required.
+Before reverting to an older Worker, remove the derived queue triggers and
+queue objects in one D1 transaction. Preserve the original backup records.
+
 # Google Drive Backup V1 — historical operator setup
 
 Implementation is local only. This document does **not** authorize remote migrations,

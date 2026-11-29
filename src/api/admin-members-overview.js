@@ -6,6 +6,7 @@ import { authDatabase } from '../lib/auth-session.js';
 import { createTierResolver } from '../lib/member-tier.js';
 import { normalizeFanId } from '../lib/fan-id.js';
 import { encodeCursor, UUID_PATTERN } from './admin-validation.js';
+import { pointCampaignId, withPointCampaigns } from '../lib/point-campaign-attribution.js';
 
 const invalid=()=>new AdminError(400,'INVALID_MEMBER_OVERVIEW','會員篩選或分頁參數無效。');
 const LIMIT=20;
@@ -113,13 +114,16 @@ const page=adminHandler(async(env,url,request)=>{
   const kind=url.pathname.endsWith('/transactions')?'transactions':'cases';
   const scope=JSON.stringify([kind,id]),prior=cursor(p.get('cursor'),scope,2);
   if(prior&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(prior[0])||!Number.isFinite(Date.parse(prior[0]))||!UUID_PATTERN.test(prior[1])))throw invalid();
-  const date=prior?'AND (created_at<? OR (created_at=? AND '+(kind==='cases'?'id':'transaction_id')+'<?))':'';
-  const sql=kind==='cases'
-    ?`SELECT id,case_id,created_at,campaign_id,status,points_awarded,vote_type,vote_date
-      FROM cases WHERE member_id=? ${date} ORDER BY created_at DESC,id DESC LIMIT ?`
-    :`SELECT transaction_id,created_at,category,points,reason,campaign_id
-      FROM point_transactions WHERE member_id=? ${date} ORDER BY created_at DESC,transaction_id DESC LIMIT ?`;
-  const rows=(await db.prepare(sql).bind(id,...(prior?[prior[0],prior[0],prior[1]]:[]),LIMIT+1).all()).results;
+  const date=prior?'AND (t.created_at<? OR (t.created_at=? AND '+(kind==='cases'?'t.id':'t.transaction_id')+'<?))':'';
+  const bind=[id,...(prior?[prior[0],prior[0],prior[1]]:[]),LIMIT+1];
+  const result=kind==='cases'
+    ? await db.prepare(`SELECT id,case_id,created_at,campaign_id,status,points_awarded,vote_type,vote_date
+      FROM cases t WHERE member_id=? ${date} ORDER BY created_at DESC,id DESC LIMIT ?`).bind(...bind).all()
+    : await withPointCampaigns(attributed=>db.prepare(`SELECT t.transaction_id,t.created_at,t.category,t.points,t.reason,
+      c.campaign_id,c.name AS campaign_name FROM point_transactions t
+      LEFT JOIN campaigns c ON c.campaign_id=${pointCampaignId(attributed)} WHERE t.member_id=? ${date}
+      ORDER BY t.created_at DESC,t.transaction_id DESC LIMIT ?`).bind(...bind).all());
+  const rows=result.results;
   const selected=rows.slice(0,LIMIT),last=selected.at(-1);
   const key=kind==='cases'?'id':'transaction_id';
   return jsonSuccess({[kind]:selected.map(({id:internal,...item})=>kind==='cases'?item:{...item,id:internal}),

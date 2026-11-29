@@ -2,6 +2,7 @@ import {systemBoards} from './system-leaderboards.js';
 import {liveRankingCte,INTEGRITY_SQL} from './leaderboard-ranking.js';
 import {createTierResolver} from './member-tier.js';
 import {AdminError} from './admin-identity.js';
+import {withPointCampaigns} from './point-campaign-attribution.js';
 
 const columns='leaderboard_id,name,type,campaign_id,vote_type,start_date,end_date,top_n,version,is_current_comeback';
 const safeDefinition=b=>({...b,is_current_comeback:Boolean(b.is_current_comeback),generated_at:null,rankings:[]});
@@ -28,7 +29,14 @@ export async function liveBoardRanking(db,definition,context={tierResolvers:new 
   const history=definition.leaderboard_id==='system-history';
   // Scores, full-scope integrity, tier configuration and global tier balances
   // are read in one SQL snapshot. No balance reuse across separate snapshots.
-  const data=(await db.prepare(`${liveRankingCte(scope)}, selected AS (
+  const rank = attributed => {
+    const filter=definition.vote_type ? 'AND EXISTS(SELECT 1 FROM campaigns c WHERE c.campaign_id=a.campaign_id AND c.category=?)' : '';
+    const adjustments=attributed ? `UNION ALL
+      SELECT t.transaction_id,t.member_id,t.points,t.category,t.created_at,0 AS proof_delta
+      FROM point_adjustment_campaigns a JOIN point_transactions t USING(transaction_id)
+      WHERE a.campaign_id=? ${filter}` : '';
+    const bindings=attributed?[...args,definition.campaign_id,...(definition.vote_type?[definition.vote_type]:[])]:args;
+    return db.prepare(`${liveRankingCte(scope+adjustments)}, selected AS (
     SELECT r.*,m.player_id fan_id FROM ranked r JOIN members m ON m.member_id=r.member_id WHERE r.rank<=? ORDER BY r.rank
   )${history?'':`, tier_totals AS (
     SELECT member_id,SUM(points) total_points FROM point_transactions
@@ -40,7 +48,10 @@ export async function liveBoardRanking(db,definition,context={tierResolvers:new 
     (SELECT json_group_array(json(item)) FROM (
       SELECT json_object('rank',r.rank,'member_id',r.member_id,'nickname',r.nickname,'fan_id',r.fan_id,'points',r.points,'proof_count',r.proof_count,'reached_at',r.reached_at,'total_points',${history?'r.points':'COALESCE(t.total_points,0)'}) item
       FROM selected r ${history?'':'LEFT JOIN tier_totals t ON t.member_id=r.member_id'} ORDER BY r.rank)) rankings_json
-    FROM scoped`).bind(...args,definition.top_n).all()).results[0];
+    FROM scoped`).bind(...bindings,definition.top_n).all();
+  };
+  const result=definition.type==='campaign'&&definition.campaign_id ? await withPointCampaigns(rank) : await rank(false);
+  const data=result.results[0];
   if(data.integrity_errors!==0)throw new AdminError(503,'LEADERBOARD_SERVICE_UNAVAILABLE','排行榜統計暫時無法取得。');
   let resolve=context.tierResolvers.get(data.tier_json);
   if(!resolve){resolve=createTierResolver(JSON.parse(data.tier_json));context.tierResolvers.set(data.tier_json,resolve);}

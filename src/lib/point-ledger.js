@@ -1,6 +1,7 @@
 import { AdminError, ELEVATED_AUTH_GUARD, actorBindings, adminDenied } from "./admin-identity.js";
 import { sha256 } from "./case-keys.js";
 import { UUID_PATTERN } from "../api/admin-validation.js";
+import { CAMPAIGN_ID, campaignMissing } from "./campaign-policy.js";
 
 export const POINT_LIMITS = Object.freeze({ adjustment: 1000000, reason: 500, idempotencyMin: 16, idempotencyMax: 128 });
 // Positive, actually rewarded proofs occupy capacity; an exact compensating
@@ -44,11 +45,12 @@ export async function pointSummary(db, memberId) {
 }
 export function adjustmentInput(body) {
   const invalid = () => { throw new AdminError(400, "INVALID_POINT_ADJUSTMENT", "Invalid point adjustment"); };
-  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(k => !["member_id", "points", "reason"].includes(k))) invalid();
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(k => !["member_id", "points", "reason", "campaign_id"].includes(k))) invalid();
   if (typeof body.member_id !== "string" || !body.member_id.startsWith("M-") || !UUID_PATTERN.test(body.member_id.slice(2)) || body.member_id.length !== 38 ||
       !Number.isSafeInteger(body.points) || body.points === 0 || Math.abs(body.points) > POINT_LIMITS.adjustment ||
-      typeof body.reason !== "string" || !body.reason.trim() || [...body.reason.trim()].length > POINT_LIMITS.reason || /[\u0000-\u001f\u007f]/.test(body.reason)) invalid();
-  return { member_id: body.member_id, points: body.points, reason: body.reason.trim() };
+      typeof body.reason !== "string" || !body.reason.trim() || [...body.reason.trim()].length > POINT_LIMITS.reason || /[\u0000-\u001f\u007f]/.test(body.reason) ||
+      (Object.hasOwn(body,"campaign_id") && (typeof body.campaign_id !== "string" || !CAMPAIGN_ID.test(body.campaign_id)))) invalid();
+  return { member_id: body.member_id, points: body.points, reason: body.reason.trim(), campaign_id: body.campaign_id ?? null };
 }
 export async function adjustmentIdentity(request, actor, input) {
   const key = request.headers.get("Idempotency-Key");
@@ -56,7 +58,7 @@ export async function adjustmentIdentity(request, actor, input) {
     throw new AdminError(400, "INVALID_IDEMPOTENCY_KEY", "A valid Idempotency-Key is required");
   }
   return { keyHash: await sha256(JSON.stringify(["VoteProof/point-adjustment/v1", actor.member.member_id, key])),
-    requestHash: await sha256(JSON.stringify([input.member_id, input.points, input.reason])) };
+    requestHash: await sha256(JSON.stringify([input.member_id, input.points, input.reason, ...(input.campaign_id?[input.campaign_id]:[])])) };
 }
 const adjustmentResult = row => ({ transaction_id: row.transaction_id, member_id: row.member_id, points: row.points });
 export async function replayAdjustment(db, identity) {
@@ -68,6 +70,7 @@ export async function replayAdjustment(db, identity) {
 export async function adjustPoints(db, actor, input, identity) {
   const replay = await replayAdjustment(db, identity); if (replay) return replay;
   if (!await db.prepare("SELECT member_id FROM members WHERE member_id = ?").bind(input.member_id).first()) throw new AdminError(404, "MEMBER_NOT_FOUND", "Member not found");
+  if (input.campaign_id && !await db.prepare("SELECT 1 FROM campaigns WHERE campaign_id=?").bind(input.campaign_id).first()) throw campaignMissing();
   const id = crypto.randomUUID(), now = new Date().toISOString();
   let result;
   try {
@@ -78,12 +81,14 @@ export async function adjustPoints(db, actor, input, identity) {
         AND NOT EXISTS (SELECT 1 FROM point_transactions WHERE idempotency_hash = ?)`)
         .bind(id, now, input.member_id, input.points, input.reason, actor.member.member_id, identity.keyHash, identity.requestHash,
           ...actorBindings(actor), input.member_id, identity.keyHash),
+      ...(input.campaign_id ? [db.prepare(`INSERT INTO point_adjustment_campaigns(transaction_id,campaign_id)
+        SELECT transaction_id,? FROM point_transactions WHERE transaction_id=?`).bind(input.campaign_id,id)] : []),
       db.prepare(`INSERT INTO admin_audit_logs (id, created_at, admin_member_id, admin_role, action, target_type,
         target_id, target_version, before_json, after_json, reason)
         SELECT ?, ?, ?, ?, 'manual_adjustment', 'point_transaction', transaction_id, 0, '{}',
-          json_object('transaction_id', transaction_id, 'member_id', member_id, 'points', points), reason
+          json_object('transaction_id', transaction_id, 'member_id', member_id, 'points', points, 'campaign_id', ?), reason
         FROM point_transactions WHERE transaction_id = ?`)
-        .bind(id, now, actor.member.member_id, actor.role, id),
+        .bind(id, now, actor.member.member_id, actor.role, input.campaign_id ?? null, id),
     ]);
   } catch {
     const resolved = await replayAdjustment(db, identity); if (resolved) return resolved;

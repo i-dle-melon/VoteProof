@@ -5,6 +5,7 @@ import { memberSession, authDatabase } from "../lib/auth-session.js";
 import { adminIdentity, adminCsrf, ELEVATED_ROLES, AdminError } from "../lib/admin-identity.js";
 import { adjustmentInput, adjustmentIdentity, adjustPoints } from "../lib/point-ledger.js";
 import { memberPointTier } from "../lib/member-tier.js";
+import { pointCampaignId, withPointCampaigns } from "../lib/point-campaign-attribution.js";
 
 export const memberPoints = adminHandler(async (env, _url, request) => {
   const member = await memberSession(request, env); return jsonSuccess(await memberPointTier(authDatabase(env), member.member_id));
@@ -16,20 +17,20 @@ export const memberTransactions=adminHandler(async(env,url,request)=>{
     const raw=url.searchParams.get('page'),page=Number(raw);
     if(url.searchParams.has('cursor')||!/^[1-9]\d*$/.test(raw)||!Number.isSafeInteger(page)||!Number.isSafeInteger(page*10))throw invalid();
     const db=authDatabase(env);
-    const [count,rows]=await db.batch([
+    const [count,rows]=await withPointCampaigns(attributed=>db.batch([
       db.prepare('SELECT COUNT(*) AS total FROM point_transactions WHERE member_id=?').bind(member.member_id),
       db.prepare(`SELECT t.created_at,t.category,t.points,t.reason,p.name AS campaign_name FROM point_transactions t
-        LEFT JOIN campaigns p ON p.campaign_id=t.campaign_id WHERE t.member_id=?
+        LEFT JOIN campaigns p ON p.campaign_id=${pointCampaignId(attributed)} WHERE t.member_id=?
         ORDER BY t.created_at DESC,t.transaction_id DESC LIMIT 10 OFFSET ?`).bind(member.member_id,(page-1)*10),
-    ]);
+    ]));
     const total=count.results[0].total;
     return jsonSuccess({transactions:rows.results,page,page_size:10,total,total_pages:Math.max(1,Math.ceil(total/10))});
   }
  let cursor=null;const raw=url.searchParams.get('cursor');if(raw!==null){try{if(raw.length>220||!/^[A-Za-z0-9_-]+$/.test(raw))throw invalid();cursor=JSON.parse(atob(raw.replaceAll('-','+').replaceAll('_','/')));if(!Array.isArray(cursor)||cursor.length!==2||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(cursor[0])||!Number.isFinite(Date.parse(cursor[0]))||!UUID_PATTERN.test(cursor[1]))throw invalid();}catch{throw invalid();}}
- const rows=(await authDatabase(env).prepare(`SELECT t.transaction_id,t.created_at,t.category,t.points,t.reason,p.name AS campaign_name,c.case_id FROM point_transactions t
-   LEFT JOIN campaigns p ON p.campaign_id=t.campaign_id LEFT JOIN cases c ON c.id=t.case_id WHERE t.member_id=?
+ const rows=(await withPointCampaigns(attributed=>authDatabase(env).prepare(`SELECT t.transaction_id,t.created_at,t.category,t.points,t.reason,p.name AS campaign_name,c.case_id FROM point_transactions t
+   LEFT JOIN campaigns p ON p.campaign_id=${pointCampaignId(attributed)} LEFT JOIN cases c ON c.id=t.case_id WHERE t.member_id=?
    ${cursor?'AND (t.created_at<? OR (t.created_at=? AND t.transaction_id<?))':''} ORDER BY t.created_at DESC,t.transaction_id DESC LIMIT 11`)
-   .bind(member.member_id,...(cursor?[cursor[0],cursor[0],cursor[1]]:[])).all()).results;
+   .bind(member.member_id,...(cursor?[cursor[0],cursor[0],cursor[1]]:[])).all())).results;
  const transactions=rows.slice(0,10),last=transactions.at(-1);return jsonSuccess({transactions,next_cursor:rows.length>10?btoa(JSON.stringify([last.created_at,last.transaction_id])).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,''):null});
 });
 export const adminMemberPoints = adminHandler(async (env, url, request) => {

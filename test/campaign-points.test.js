@@ -1,6 +1,8 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { embeddedCaseRuntime } from "./helpers/embedded-case-runtime.mjs";
 import { localAdminRuntime } from "../scripts/lib/local-admin-runtime.mjs";
 import { localCaseRuntime, guestBody } from "../scripts/lib/local-case-runtime.mjs";
 import { campaignInput } from "../src/lib/campaign-policy.js";
@@ -331,6 +333,68 @@ test("Manual positive/negative adjustments are append-only, audited and included
   assert.equal(await memberTotal(member), 14);
   const adminSummary = (await (await get(`/api/admin/members/${member.memberId}/points`)).json()).data;
   assert.equal(adminSummary.total_points,14); assert.equal(adminSummary.tier.tier_id,'normal'); assert.equal(adminSummary.tier_configuration_ready,false);
+});
+
+test("campaign adjustment counts once globally and matches the campaign card, rank and audit", async () => {
+  const c=await campaign(), member=await h.identity(), proof=await make(c,member);
+  const boardId='ADJUST-'+randomUUID(), key=randomUUID();
+  assert.equal((await h.review(reviewer,proof.case_id,'approve')).status,200);
+  assert.equal((await update(c,{status:'closed'})).status,200);
+  const boardResponse=await local.fetch('/api/admin/leaderboards','POST',{
+    leaderboard_id:boardId,name:'調整測試榜',type:'campaign',campaign_id:c.campaign_id,vote_type:null,
+    start_date:null,end_date:null,top_n:20,is_public:true,status:'active',
+  },admin.headers);
+  assert.equal(boardResponse.status,201,await boardResponse.clone().text());
+  const post=(id,points,idempotency=key)=>local.fetch('/api/admin/points/adjustments','POST',{
+    campaign_id:id,member_id:member.memberId,points,reason:'活動校正',
+  },{...admin.headers,'Idempotency-Key':idempotency});
+  const credited=await post(c.campaign_id,-3);assert.equal(credited.status,201);
+  const {data}=await credited.json();
+  assert.deepEqual((await (await post(c.campaign_id,-3)).json()).data,data);
+  await error(await post('OTHER',-3),409,'IDEMPOTENCY_CONFLICT');
+  await error(await post('UNKNOWN',1,randomUUID()),404,'CAMPAIGN_NOT_FOUND');
+  assert.equal((await adjustment(admin,member,9)).status,201);
+  assert.equal(await memberTotal(member),16);
+  const activity=(await (await get('/api/me/campaign-results',member)).json()).data.campaigns.find(row=>row.campaign_id===c.campaign_id);
+  assert.deepEqual([activity.points,activity.proof_count],[7,1]);
+  for(const [board,points] of [[boardId,7],['system-history',16]]){
+    const ranks=(await (await get('/api/leaderboards?view=live&id='+board)).json()).data.leaderboards[0].rankings;
+    const row=ranks.find(r=>r.member_id===member.memberId);
+    assert.deepEqual([row.points,row.proof_count],[points,1]);
+  }
+  const board=(await boardResponse.json()).data;
+  const rebuild=await local.fetch('/api/admin/leaderboards/'+boardId+'/rebuild','POST',{expected_version:board.version},admin.headers);
+  assert.equal(rebuild.status,200,await rebuild.clone().text());
+  assert.equal((await local.db.prepare('SELECT points FROM leaderboard_results WHERE leaderboard_id=? AND member_id=?').bind(boardId,member.memberId).first()).points,7);
+  const history=(await (await get('/api/me/point-transactions',member)).json()).data.transactions;
+  assert.equal(history.find(row=>row.transaction_id===data.transaction_id).campaign_name,c.name);
+  const adminHistory=(await (await get('/api/admin/members-overview/'+member.memberId+'/transactions')).json()).data.transactions;
+  assert.equal(adminHistory.find(row=>row.transaction_id===data.transaction_id).campaign_id,c.campaign_id);
+  const log=await local.db.prepare('SELECT after_json FROM admin_audit_logs WHERE target_id=?').bind(data.transaction_id).first();
+  assert.equal(JSON.parse(log.after_json).campaign_id,c.campaign_id);
+});
+
+test("0031 attributes only the nine legacy MAMA corrections and preserves ledger rows",async t=>{
+  const h=await embeddedCaseRuntime({migrationThrough:'0030_admin_audit_retention.sql'});t.after(()=>h.close());
+  const member=await h.identity('admin'),db=h.sqlite;
+  db.exec(`INSERT INTO campaigns(campaign_id,name,category,start_at,end_at,campaign_timezone,vote_start_date,vote_end_date,
+    points_per_proof,status,created_at,updated_at) VALUES('2026_MAMA_Fans_Choice_2nd','MAMA','團體',
+    '2026-10-01T00:00:00.000Z','2026-11-06T00:00:00.000Z','Asia/Taipei','2026-10-01','2026-11-05',3,'closed',
+    '2026-10-01T00:00:00.000Z','2026-10-01T00:00:00.000Z')`);
+  const seed=db.prepare(`INSERT INTO point_transactions(transaction_id,created_at,member_id,category,points,reason,created_by,idempotency_hash,request_hash)
+    VALUES(?,?,?,'manual_adjustment',?,'舊校正',?,?,?)`);
+  for(const [i,value] of [20,-40,-40,-40,-40,-28,-15,-10,-10,99].entries()){
+    const day=i<6?'2026-10-31':i<9?'2026-11-03':'2026-11-05';
+    seed.run(randomUUID(),day+'T02:00:00.000Z',member.memberId,value,member.memberId,String(i).repeat(64),'e'.repeat(64));
+  }
+  const ledger=db.prepare('SELECT * FROM point_transactions ORDER BY rowid'),before=ledger.all();
+  db.exec(await readFile(new URL('../migrations/0031_point_adjustment_campaigns.sql',import.meta.url),'utf8'));
+  assert.deepEqual(ledger.all(),before);
+  const links=db.prepare('SELECT a.campaign_id,t.points FROM point_adjustment_campaigns a JOIN point_transactions t USING(transaction_id)').all();
+  assert.equal(links.length,9);
+  assert.equal(links.reduce((total,row)=>total+row.points,0),-203);
+  assert.ok(links.every(row=>row.campaign_id==='2026_MAMA_Fans_Choice_2nd'));
+  assert.throws(()=>db.exec('DELETE FROM point_adjustment_campaigns'),/immutable/);
 });
 test("Manual adjustment normalized replay returns same transaction, conflicting payload rejects and stores only hashes", async () => {
   const member = await h.identity(), key = randomUUID();

@@ -6,6 +6,7 @@ import { memberSession, memberCsrf, publicMember, authDatabase } from "../lib/au
 import { CASE_ID_PATTERN } from "../lib/case-keys.js";
 import { guestFiles } from "../lib/case-store.js";
 import { activityStampSchemaReady } from './activity-stamps.js';
+import { campaignAdjustmentPoints, withPointCampaigns } from '../lib/point-campaign-attribution.js';
 
 import { fanIdError, fanIdImmutable, nicknameWarning } from "../lib/fan-id.js";
 
@@ -77,11 +78,16 @@ const campaignBoard = `SELECT b.leaderboard_id FROM leaderboards b
   ORDER BY b.is_current_comeback DESC,b.created_at,b.leaderboard_id LIMIT 1`;
 const signedProofCount = `CASE WHEN p.category IN('proof_approved','proof_reapproved') THEN 1
   WHEN p.category='proof_revoked' THEN -1 ELSE 0 END`;
-
 export const memberCampaignResults = authHandler(async (env, url, request) => {
   const member = await memberSession(request, env);
   if (url.search) throw new AuthError(400, 'INVALID_CAMPAIGN_RESULTS_QUERY', 'Invalid campaign results query');
   const db = authDatabase(env), now = new Date().toISOString(), ready = await activityStampSchemaReady(db);
+  return withPointCampaigns(attributed => readCampaignResults(db, member.member_id, now, ready, attributed));
+});
+
+async function readCampaignResults(db, memberId, now, ready, attributed) {
+  const adjusted = alias => attributed ? '+' + campaignAdjustmentPoints(alias+'.campaign_id') : '';
+  const pointsBindings = attributed ? [memberId,memberId] : [memberId];
   const legacy = db.prepare(`WITH eligible AS (
     SELECT c.campaign_id,c.name,c.category,c.end_at,(${campaignBoard}) leaderboard_id
     FROM campaigns c
@@ -91,12 +97,12 @@ export const memberCampaignResults = authHandler(async (env, url, request) => {
   ), recent AS (
     SELECT * FROM eligible WHERE leaderboard_id IS NOT NULL ORDER BY end_at DESC,campaign_id LIMIT 10
   )
-  SELECT r.*,COALESCE(SUM(p.points),0) points,COALESCE(SUM(${signedProofCount}),0) proof_count
+  SELECT r.*,COALESCE(SUM(p.points),0)${adjusted('r')} points,COALESCE(SUM(${signedProofCount}),0) proof_count
   FROM recent r JOIN leaderboards b ON b.leaderboard_id=r.leaderboard_id
   LEFT JOIN point_transactions p ON p.member_id=? AND p.campaign_id=r.campaign_id
     AND (b.vote_type IS NULL OR p.vote_type=b.vote_type)
   GROUP BY r.campaign_id ORDER BY r.end_at DESC,r.campaign_id`)
-    .bind(now, member.member_id);
+    .bind(now, ...pointsBindings);
   if (!ready) return jsonSuccess({ campaigns: (await legacy.all()).results });
 
   const configured = db.prepare(`WITH shown AS (
@@ -111,12 +117,12 @@ export const memberCampaignResults = authHandler(async (env, url, request) => {
     GROUP BY s.stamp_id
   )
   SELECT s.*,m.eligible_proofs,m.eligible_days,
-    COALESCE(SUM(p.points),0) points,COALESCE(SUM(${signedProofCount}),0) proof_count
+    COALESCE(SUM(p.points),0)${adjusted('s')} points,COALESCE(SUM(${signedProofCount}),0) proof_count
   FROM shown s JOIN progress m ON m.stamp_id=s.stamp_id
   LEFT JOIN leaderboards b ON b.leaderboard_id=s.leaderboard_id
   LEFT JOIN point_transactions p ON p.member_id=? AND p.campaign_id=s.campaign_id
     AND (b.vote_type IS NULL OR p.vote_type=b.vote_type)
-  GROUP BY s.stamp_id ORDER BY s.sort_order,s.stamp_id`).bind(now, member.member_id, now, member.member_id);
+  GROUP BY s.stamp_id ORDER BY s.sort_order,s.stamp_id`).bind(now, memberId, now, ...pointsBindings);
   const [settings, historical] = await db.batch([configured, legacy]);
   const stamps = settings.results.map(row => {
     const { stamp_id, version, campaign_id, name, category, end_at, leaderboard_id, points, proof_count,
@@ -132,7 +138,7 @@ export const memberCampaignResults = authHandler(async (env, url, request) => {
     };
   });
   return jsonSuccess({ campaigns: [...stamps, ...historical.results] });
-});
+}
 
 export const checkNickname = authHandler(async (env,_url,request)=>{
  const db=await authContext(request,env),input=profileInput(await readAuthJson(request));

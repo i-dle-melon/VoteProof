@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { adminFixture } from './admin-fixture.mjs';
 import { embeddedCaseRuntime } from '../test/helpers/embedded-case-runtime.mjs';
 
@@ -74,9 +75,14 @@ test('the production stamp editor saves browser PNGs and the member view reads t
     const icon = editor.locator('img.achievement-custom-icon');
     await expect.poll(() => icon.evaluate(image => image.naturalWidth)).toBe(32);
 
+    const adjustment=await worker.fetch('/api/admin/points/adjustments','POST',{
+      member_id:actor.memberId,campaign_id:'LOCAL',points:7,reason:'本機活動校正',
+    },{...actor.headers,'Idempotency-Key':randomUUID()});
+    expect(adjustment.status).toBe(201);
     await panel.getByRole('link', { name: '查看會員中心' }).click();
     await page.getByRole('tab', { name: '活動成果集章' }).click();
     await expect(page.getByRole('button', { name: /正式模式合成集章/ })).toHaveClass(/is-locked/);
+    await expect(page.locator('#member-achievements-panel .achievement-metrics dd')).toHaveText(['—','7','0']);
     await expect(page.locator('#member-achievements-panel')).toContainText('合成門檻說明');
   } finally { worker.close(); }
 });

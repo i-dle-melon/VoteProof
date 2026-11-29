@@ -23,7 +23,14 @@ async function setup(page,options={}){
  });
  await page.goto('/#admin');return state;
 }
-const prompts=page=>page.on('dialog',async d=>d.accept(d.type()==='prompt'?(d.message().includes('整數')?'5':'本機測試'):undefined));
+async function adjustmentForm(page, points='5'){
+ await root(page).getByRole('button',{name:'調整積分',exact:true}).click();
+ const choose=root(page).getByLabel('對應活動');
+ await expect(choose.locator('option[value="LOCAL"]')).toHaveCount(1);
+ await root(page).getByLabel('加減點數').fill(points);
+ await root(page).getByLabel('調整原因').fill('本機測試');
+ return {choose,submit:root(page).getByRole('button',{name:'確認調整',exact:true})};
+}
 test('member pages are bounded, keep applied filters and open history on demand',async({page})=>{
  const s=await setup(page);await tab(page,'會員管理');await expect(root(page).getByRole('button',{name:'詳細資料',exact:true})).toHaveCount(20);
  await root(page).getByLabel('會員搜尋',{exact:true}).fill('not-applied');await root(page).getByRole('button',{name:'下一頁',exact:true}).click();
@@ -35,22 +42,29 @@ test('member pages are bounded, keep applied filters and open history on demand'
  await root(page).getByRole('button',{name:'返回會員列表',exact:true}).click();await expect(root(page).getByRole('button',{name:'詳細資料',exact:true})).toHaveCount(20);
 });
 test('point adjustment confirms once, retains CSRF/idempotency and blocks overlapping clicks',async({page})=>{
- const s=await setup(page);prompts(page);await tab(page,'會員管理');await root(page).getByRole('button',{name:'詳細資料',exact:true}).first().click();
+ const s=await setup(page);page.on('dialog',d=>d.accept());await tab(page,'會員管理');await root(page).getByRole('button',{name:'詳細資料',exact:true}).first().click();
  let release;s.holdWrite=new Promise(r=>release=r);
- await root(page).getByRole('button',{name:'調整積分',exact:true}).evaluate(b=>{b.click();b.click();});
+ const {choose,submit}=await adjustmentForm(page);
+ await submit.click();expect(s.writes).toHaveLength(0);
+ await choose.selectOption('LOCAL');
+ await submit.evaluate(b=>{b.click();b.click();});
  await expect.poll(()=>s.writes.length).toBe(1);await expect(root(page).getByRole('button',{name:'調整積分',exact:true})).toBeDisabled();
+ expect(s.writes[0].body).toMatchObject({campaign_id:'LOCAL',points:5});
  expect(s.writes[0].headers['idempotency-key']).toMatch(/^[a-f0-9-]{36}$/);expect(s.writes[0].headers['x-csrf-token']).toBe(s.csrf);
  release();await expect(root(page)).toContainText('積分：15');expect(s.writes).toHaveLength(1);
 });
 test('lost ACK never resends and retains its lock after leaving/reopening member view',async({page})=>{
- const s=await setup(page);s.lostAck=true;prompts(page);await tab(page,'會員管理');await root(page).getByRole('button',{name:'詳細資料',exact:true}).first().click();await root(page).getByRole('button',{name:'調整積分',exact:true}).click();
+ const s=await setup(page);s.lostAck=true;page.on('dialog',d=>d.accept());await tab(page,'會員管理');await root(page).getByRole('button',{name:'詳細資料',exact:true}).first().click();
+ const {choose,submit}=await adjustmentForm(page,'-5');await choose.selectOption('LOCAL');await submit.click();
  await expect(root(page)).toContainText('操作結果尚待確認');await tab(page,'工作總覽');await tab(page,'會員管理');await root(page).getByRole('button',{name:'詳細資料',exact:true}).first().click();
  await expect(root(page).getByRole('button',{name:'調整積分',exact:true})).toBeDisabled();await expect(root(page).getByRole('button',{name:'封鎖會員',exact:true})).toBeDisabled();
  await root(page).getByRole('button',{name:'積分紀錄',exact:true}).click();await expect(root(page)).toContainText('測試紀錄');expect(s.writes).toHaveLength(1);
 });
 test('cancelled confirmation sends no member mutation',async({page})=>{
- const s=await setup(page);page.on('dialog',d=>d.type()==='confirm'?d.dismiss():d.accept(d.message().includes('整數')?'5':'測試'));
- await tab(page,'會員管理');await root(page).getByRole('button',{name:'詳細資料',exact:true}).first().click();await root(page).getByRole('button',{name:'調整積分',exact:true}).click();await root(page).getByRole('button',{name:'封鎖會員',exact:true}).click();
+ const s=await setup(page);page.on('dialog',d=>d.type()==='confirm'?d.dismiss():d.accept('測試'));
+ await tab(page,'會員管理');await root(page).getByRole('button',{name:'詳細資料',exact:true}).first().click();
+ const {choose,submit}=await adjustmentForm(page);await choose.selectOption('LOCAL');await submit.click();
+ await root(page).getByRole('button',{name:'封鎖會員',exact:true}).click();
  expect(s.writes).toEqual([]);expect(s.calls.filter(c=>c.path==='/api/admin/member-blocks'&&c.method==='POST')).toEqual([]);
 });
 test('health refresh is serialized, manual only, and stops after navigation and MFA expiry',async({page})=>{

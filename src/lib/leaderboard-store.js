@@ -1,7 +1,8 @@
 import { systemBoards,configuredSystemBoards,isSystemBoard,rejectSystemMutation,liveSystemBoards } from './system-leaderboards.js';
 import { AdminError, ELEVATED_AUTH_GUARD, actorBindings, adminDenied } from './admin-identity.js';
 import { boardConflict, boardMissing } from './leaderboard-policy.js';
-import { LEDGER_CTE, INTEGRITY_SQL } from './leaderboard-ranking.js';
+import { LEDGER_CTE, CAMPAIGN_LEDGER_CTE, INTEGRITY_SQL } from './leaderboard-ranking.js';
+import { pointCampaignsInstalled } from './point-campaign-attribution.js';
 import { CAMPAIGN_ID } from './campaign-policy.js';
 import { resolveMemberTier } from './member-tier.js';
 import { encodeCursor } from '../api/admin-validation.js';
@@ -107,19 +108,22 @@ export async function rebuildBoard(db, actor, board, expectedVersion) {
   rejectSystemMutation(board);
   if (board.status === 'archived' || board.version !== expectedVersion) throw boardConflict();
   const run = crypto.randomUUID(), now = new Date().toISOString();
+  const withAttribution=board.type==='campaign' && await pointCampaignsInstalled(db);
+  const cte=withAttribution?CAMPAIGN_LEDGER_CTE:LEDGER_CTE;
+  const scope=withAttribution?[board.leaderboard_id,board.leaderboard_id]:[board.leaderboard_id];
   let result;
   try {
     result = await db.batch([
-      db.prepare(`${LEDGER_CTE} INSERT INTO leaderboard_runs(run_id,leaderboard_id,generated_at,definition_version,source_count,source_last_transaction_id,status,integrity_errors,definition_json)
+      db.prepare(`${cte} INSERT INTO leaderboard_runs(run_id,leaderboard_id,generated_at,definition_version,source_count,source_last_transaction_id,status,integrity_errors,definition_json)
         SELECT ?,b.leaderboard_id,?,b.version,(SELECT COUNT(*) FROM point_transactions),
           (SELECT transaction_id FROM point_transactions ORDER BY rowid DESC LIMIT 1),'building',${INTEGRITY_SQL},
           json_object('name',b.name,'type',b.type,'campaign_id',b.campaign_id,'start_date',b.start_date,'end_date',b.end_date,'vote_type',b.vote_type,'top_n',b.top_n)
         FROM leaderboards b WHERE b.leaderboard_id = ? AND b.version = ? AND b.status != 'archived' AND ${ELEVATED_AUTH_GUARD}`)
-        .bind(board.leaderboard_id,run,now,board.leaderboard_id,expectedVersion,...actorBindings(actor)),
-      db.prepare(`${LEDGER_CTE} INSERT INTO leaderboard_results(run_id,leaderboard_id,rank,member_id,nickname,points,proof_count,reached_at)
+        .bind(...scope,run,now,board.leaderboard_id,expectedVersion,...actorBindings(actor)),
+      db.prepare(`${cte} INSERT INTO leaderboard_results(run_id,leaderboard_id,rank,member_id,nickname,points,proof_count,reached_at)
         SELECT ?,?,rank,member_id,nickname,points,proof_count,reached_at FROM ranked
         WHERE rank <= (SELECT top_n FROM leaderboards WHERE leaderboard_id = ?) AND EXISTS(SELECT 1 FROM leaderboard_runs WHERE run_id = ? AND status = 'building')`)
-        .bind(board.leaderboard_id,run,board.leaderboard_id,board.leaderboard_id,run),
+        .bind(...scope,run,board.leaderboard_id,board.leaderboard_id,run),
       db.prepare(`UPDATE leaderboard_runs SET status = 'success', row_count = (SELECT COUNT(*) FROM leaderboard_results WHERE run_id = ?)
         WHERE run_id = ? AND status = 'building'`).bind(run,run),
       db.prepare(`UPDATE leaderboards SET current_run_id = ?,version = version + 1,updated_at = ?,updated_by = ?,last_mutation_id = ?

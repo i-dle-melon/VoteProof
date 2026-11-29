@@ -28,6 +28,13 @@ export const rankingCte = scope => `WITH scoped AS (${scope}), history AS (
   SELECT *, ROW_NUMBER() OVER (ORDER BY points DESC, proof_count DESC, reached_at ASC, member_id ASC) AS rank FROM candidates
 )`;
 export const LEDGER_CTE = rankingCte(storedScope);
+export const CAMPAIGN_LEDGER_CTE = rankingCte(storedScope + `
+  UNION ALL
+  SELECT t.*,0 AS proof_delta
+  FROM leaderboards b JOIN campaigns c ON c.campaign_id=b.campaign_id
+  JOIN point_adjustment_campaigns a ON a.campaign_id=c.campaign_id
+  JOIN point_transactions t ON t.transaction_id=a.transaction_id
+  WHERE b.leaderboard_id=? AND b.type='campaign' AND (b.vote_type IS NULL OR b.vote_type=c.category)`);
 // Read-only equivalent of the snapshot CTE. A final uninterrupted suffix starts
 // at the LAST transition into the final (points, proofs) pair. The preceding
 // pair is obtained by subtracting this row's deltas, so no departure/history

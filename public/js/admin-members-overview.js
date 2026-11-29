@@ -66,16 +66,58 @@ export async function renderMemberOverview({container,request,signal}){
          await mutate('member-blocks',{method:'POST',body:{fan_id:m.fan_id,confirmed_fan_id:m.fan_id,action,reason:reason.trim()}});
        })));
      }
-     actions.append(protect(btn('調整積分',async()=>{
+     const adjustment=el('form','','admin-editor');
+     const campaign=el('select'),amount=el('input'),reason=el('textarea');
+     const apply=el('button','確認調整','btn btn-primary'),feedback=el('p','','tiny');
+     apply.type='submit';apply.disabled=true;adjustment.hidden=true;
+     feedback.setAttribute('role','status');
+     campaign.required=amount.required=reason.required=true;
+     amount.type='number';amount.step='1';amount.min='-1000000';amount.max='1000000';reason.maxLength=500;
+     const adjustmentField=(title,control)=>{
+       const field=el('label','','field');field.append(el('span',title),control);return field;
+     };
+     adjustment.append(el('h4','調整積分'),
+       adjustmentField('對應活動',campaign),adjustmentField('加減點數',amount),
+       adjustmentField('調整原因',reason),apply,feedback);
+     writeButtons.push(apply);
+     let loadingCampaigns=false,campaignsLoaded=false;
+     const openAdjustment=protect(btn('調整積分',async()=>{
        if(actionBusy||pending||!current(n))return;
-       const raw=prompt('正負整數積分（單次上限 1000000）');if(raw===null)return;
-       if(!/^-?\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))||!Number(raw)||Math.abs(Number(raw))>1000000){msg.textContent='積分格式無效。';return;}
-       const reason=prompt('調整原因（1～500 字）');if(reason===null)return;
-       if(!reason.trim()||reason.trim().length>500){msg.textContent='原因格式無效。';return;}
-       if(!confirm('確認調整 '+raw+' 分？'))return;
-       await mutate('points/adjustments',{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:{member_id:id,points:Number(raw),reason:reason.trim()}});
-     })));
-     c.append(actions,history);detail.append(c);msg.textContent=pending?'此會員有尚待確認的操作，請先查閱狀態、積分及稽核；此分頁禁止重送。':'詳細資料已載入。';
+       adjustment.hidden=!adjustment.hidden;
+       openAdjustment.setAttribute('aria-expanded',String(!adjustment.hidden));
+       if(adjustment.hidden||loadingCampaigns)return;
+       if(campaignsLoaded){campaign.focus();return;}
+       loadingCampaigns=true;campaign.disabled=true;feedback.textContent='正在讀取活動…';
+       try{
+         const choices=[new Option('選擇活動','')];
+         const seen=new Set();
+         let cursor=null;
+         do{
+           const query=new URLSearchParams({limit:'50'});if(cursor)query.set('cursor',cursor);
+           const data=await request('campaigns?'+query);if(!current(n))return;
+           for(const row of data.campaigns)choices.push(new Option(row.name+'（'+row.campaign_id+'）',row.campaign_id));
+           cursor=data.next_cursor;
+           if(cursor&&seen.has(cursor))throw Error('Repeated campaign cursor');
+           if(cursor)seen.add(cursor);
+         }while(cursor);
+         campaign.replaceChildren(...choices);
+         campaignsLoaded=true;campaign.disabled=apply.disabled=choices.length===1;
+         feedback.textContent=choices.length===1?'目前沒有可選活動。':'正數加點，負數扣點。';
+         if(!adjustment.hidden&&!campaign.disabled)campaign.focus();
+       }catch{if(current(n))feedback.textContent='活動清單無法讀取，請關閉後重新開啟調整表單。';}
+       finally{loadingCampaigns=false;}
+     }));
+     openAdjustment.setAttribute('aria-expanded','false');actions.append(openAdjustment);
+     adjustment.addEventListener('submit',async event=>{
+       event.preventDefault();
+       if(actionBusy||pending||apply.disabled||!current(n)||!adjustment.reportValidity())return;
+       const points=amount.valueAsNumber,note=reason.value.trim();
+       if(!Number.isSafeInteger(points)||points===0||Math.abs(points)>1000000){feedback.textContent='請輸入非零整數，單次上限 1,000,000 點。';return;}
+       if(!note||[...note].length>500||/[\u0000-\u001f\u007f]/.test(note)){feedback.textContent='請輸入 1～500 字的調整原因。';return;}
+       if(!confirm('確定為 '+m.nickname+' 的「'+campaign.selectedOptions[0].textContent+'」'+(points>0?'加':'扣')+' '+Math.abs(points)+' 點？'))return;
+       await mutate('points/adjustments',{method:'POST',headers:{'Idempotency-Key':crypto.randomUUID()},body:{member_id:id,campaign_id:campaign.value,points,reason:note}});
+     });
+     c.append(actions,adjustment,history);detail.append(c);msg.textContent=pending?'此會員有尚待確認的操作，請先查閱狀態、積分及稽核；此分頁禁止重送。':'詳細資料已載入。';
    }catch(e){if(current(n))msg.textContent=e.message??'詳細資料無法載入。';}
  }
  async function historyPage(kind,id,host){
@@ -86,7 +128,7 @@ export async function renderMemberOverview({container,request,signal}){
      if(busy||!active())return;busy=true;more.disabled=true;
      try{const d=await request('members-overview/'+encodeURIComponent(id)+'/'+kind+(cursor?'?cursor='+encodeURIComponent(cursor):''));
        if(!active())return;
-       for(const r of d[kind]??[]){const c=el('article','','member-case');c.append(line('時間',date(r.created_at)),kind==='cases'?line('案件',r.case_id):line('種類',r.category),kind==='cases'?line('狀態',r.status):line('原因',r.reason),line('積分',kind==='cases'?r.points_awarded:r.points));out.append(c);}
+       for(const r of d[kind]??[]){const c=el('article','','member-case');c.append(line('時間',date(r.created_at)),kind==='cases'?line('案件',r.case_id):line('種類',r.category==='manual_adjustment'?'手動調整':r.category),kind==='cases'?line('狀態',r.status):line('原因',r.reason),line('積分',kind==='cases'?r.points_awarded:r.points));if(kind==='transactions'&&r.campaign_id)c.append(line('對應活動',r.campaign_name??r.campaign_id));out.append(c);}
        if(!out.children.length)out.append(el('p','沒有紀錄。'));
        cursor=d.next_cursor;more.hidden=!cursor;
      }catch(e){if(active())host.append(el('p',e.message??'歷史查詢失敗。','notice warn'));}

@@ -9,13 +9,14 @@ const line=(k,v)=>el('p',k+'：'+String(v??'—'));
 const counts=c=>'投稿 '+(c?.total??0)+'／待審核 '+(c?.pending??0)+'／通過 '+(c?.approved??0)+'／拒絕 '+(c?.rejected??0);
 export async function renderMemberOverview({container,request,signal}){
  const heading=el('h2','會員管理'),tip=el('p','每頁 20 位。僅點開會員才查詢詳細資料；Email 須另外授權查詢。','tiny');
- const form=el('form','','admin-filter'),mode=el('select'),search=el('input'),status=el('select'),submit=el('button','搜尋','btn btn-primary');
+ const form=el('form','','admin-filter admin-member-filters'),mode=el('select'),search=el('input'),status=el('select'),submit=el('button','搜尋','btn btn-primary');
  submit.type='submit';search.placeholder='輸入粉絲 ID／暱稱';search.autocomplete='off';search.maxLength=100;search.setAttribute('aria-label','會員搜尋');
  for(const [v,n] of [['fan_id','粉絲 ID（精確）'],['nickname','暱稱（開頭）']])mode.add(new Option(n,v));
  for(const [v,n] of [['all','全部狀態'],['active','正常'],['suspended','已封鎖']])status.add(new Option(n,v));
  mode.setAttribute('aria-label','會員搜尋方式');status.setAttribute('aria-label','會員狀態');
- form.append(mode,search,status,submit);const msg=el('p','','notice'),list=el('section','','grid grid-2'),detail=el('section'),more=btn('下一頁',()=>void fetchList(false)),previous=btn('上一頁',()=>void fetchList(false,true)),pageLabel=el('span','第 1 頁');
- container.append(heading,tip,form,msg,list,previous,pageLabel,more,detail);
+ form.append(mode,search,status,submit);const msg=el('p','','notice'),list=el('section','','admin-compact-list'),detail=el('section'),more=btn('下一頁',()=>void fetchList(false)),previous=btn('上一頁',()=>void fetchList(false,true)),pageLabel=el('span','第 1 頁');
+ const pager=el('div','','admin-member-pager');pager.append(previous,pageLabel,more);
+ container.append(heading,tip,form,msg,list,pager,detail);
  let disposed=false,loading=false,next=null,epoch=0,historyEpoch=0,contact=null,actionBusy=false,filters=null,page=0,cursors=[null];more.hidden=previous.hidden=true;
  const current=n=>!disposed&&!signal?.aborted&&epoch===n&&container.isConnected;
  const query=(index,reset)=>{const q=reset?new URLSearchParams({status:status.value}):new URLSearchParams(filters);if(reset&&search.value.trim())q.set(mode.value,search.value.trim());if(!reset&&cursors[index])q.set('cursor',cursors[index]);return q;};
@@ -29,7 +30,19 @@ export async function renderMemberOverview({container,request,signal}){
      if(reset){cursors=[null];filters=new URLSearchParams(q);}page=index;
      contact?.cleanup();contact=null;list.replaceChildren();detail.replaceChildren();form.hidden=false;list.hidden=false;pageLabel.hidden=false;
      msg.textContent=d.search_mode==='nickname_prefix_case_sensitive'?'暱稱搜尋採區分大小寫的開頭比對。':d.members.length?'點選詳細資料查看會員。':'無符合會員。';
-     for(const m of d.members){const c=el('article','','member-case');c.append(el('h3',m.nickname),line('粉絲 ID',m.fan_id),line('會員 ID',m.member_id),line('註冊時間',date(m.created_at)),line('狀態',m.status==='suspended'?'已封鎖':'正常'),line('等級',m.tier?.name),line('積分',m.total_points),el('p',counts(m.proof_counts),'tiny'),btn('詳細資料',()=>void open(m.member_id)));list.append(c);}
+     for(const m of d.members){
+       const c=el('article','','member-case admin-compact-card'),title=el('header','','admin-compact-card-heading');
+       const suspended=m.status==='suspended';
+       title.append(el('h3',m.nickname),el('span',suspended?'已封鎖':'正常',suspended?'status rejected':'status approved'));
+       const facts=el('dl','','admin-member-facts');
+       for(const [label,value] of [['粉絲 ID',m.fan_id],['會員 ID',m.member_id],['註冊時間',date(m.created_at)],['等級',m.tier?.name],['積分',m.total_points]]){
+         const fact=el('div');fact.append(el('dt',label),el('dd',value??'—'));facts.append(fact);
+       }
+       const actions=el('footer','','admin-compact-card-heading admin-member-actions');
+       actions.append(el('p',counts(m.proof_counts),'tiny'),btn('詳細資料',()=>void open(m.member_id)));
+       c.append(title,facts,actions);
+       list.append(c);
+     }
      next=d.next_cursor;cursors[page+1]=next;more.hidden=!next;previous.hidden=page===0;pageLabel.textContent='第 '+(page+1)+' 頁';
    }catch(e){if(current(n))msg.textContent=e.status===404?'目前 Worker 尚未提供會員管理 API；請確認發布版本後重新整理。':e.message??'會員查詢失敗。';}
    finally{loading=false;more.disabled=false;}
@@ -40,10 +53,10 @@ export async function renderMemberOverview({container,request,signal}){
    detail.append(btn('返回會員列表',()=>{void fetchList(false,false,true);}));
    try{const {member:m}=await request('members-overview/'+encodeURIComponent(id));if(!current(n))return;
      if(!m||m.member_id!==id)throw Error('會員詳細資料版本不相容，請重新整理。');
-     const c=el('article','','member-case');
+     const c=el('article','','member-case admin-compact-card');
      c.append(el('h3',m.nickname),line('會員 ID',m.member_id),line('粉絲 ID',m.fan_id),line('狀態',m.status==='suspended'?'已封鎖':'正常'),line('註冊',date(m.created_at)),line('等級',m.tier?.name),line('積分',m.total_points),line('投稿統計',counts(m.proof_counts)),line('登入方式',m.login_methods?.join('、')||'未設定'));
      if(m.status==='suspended')c.append(line('封鎖原因',m.blocked_reason),line('封鎖時間',date(m.blocked_at)));
-     const actions=el('div','','admin-filter'),history=el('section'),writeButtons=[];
+     const actions=el('div','','admin-compact-actions'),history=el('section'),writeButtons=[];
      let pending=unresolvedActions.get(id);
      const protect=button=>{writeButtons.push(button);button.disabled=!!pending;return button;};
      async function mutate(kind,options){
@@ -66,7 +79,7 @@ export async function renderMemberOverview({container,request,signal}){
          await mutate('member-blocks',{method:'POST',body:{fan_id:m.fan_id,confirmed_fan_id:m.fan_id,action,reason:reason.trim()}});
        })));
      }
-     const adjustment=el('form','','admin-editor');
+     const adjustment=el('form','','admin-editor admin-compact-editor');
      const campaign=el('select'),amount=el('input'),reason=el('textarea');
      const apply=el('button','確認調整','btn btn-primary'),feedback=el('p','','tiny');
      apply.type='submit';apply.disabled=true;adjustment.hidden=true;

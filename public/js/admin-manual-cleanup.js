@@ -5,7 +5,7 @@ const backupStatuses={confirmed:'已確認',pending:'待備份',processing:'備�
 const statusOptions=labels=>[['','全部'],...Object.entries(labels)];
 const formatSize=size=>size.toLocaleString('zh-TW')+' 位元組';
 export async function renderManualCleanup({container,request,run,isCurrent,loadProof}){
- const selected=new Map(),filters=el('form','','admin-filter manual-cleanup-filter'),list=el('section','','grid grid-2'),status=el('p','','notice info'),count=el('p'),progress=el('p');status.setAttribute('role','status');
+ const selected=new Map(),filters=el('form','','admin-filter manual-cleanup-filter'),list=el('section','','admin-compact-list'),status=el('p','','notice info'),count=el('p'),progress=el('p');status.setAttribute('role','status');
  container.append(el('h2','R2 手動清理'),el('p','重複投稿、未通過及已撤銷的圖片可直接選取，無需備份、下載或等待 7 天。已完成案件須有與原圖相符的 Drive 備份或已確認下載紀錄，通常須結案滿 7 天。台灣時間 2026 年 11 月 25 日前的投稿圖片免等 7 天，可使用既有 Drive 備份確認紀錄。較新的圖片使用 Drive 備份時須即時驗證，若已確認下載則可勾選提早清理。','tiny'));
  const control=(name,title,type,choices)=>{const l=el('label',title),n=el(type==='select'?'select':'input');n.name=name;n.setAttribute('aria-label',title);if(type==='select')for(const[v,t]of choices)n.append(new Option(t,v));else n.type=type;l.append(n);filters.append(l);return n;};
  const campaign=control('campaign_id','活動','text'),choices=el('datalist');choices.id='manual-cleanup-campaigns';campaign.setAttribute('list',choices.id);filters.append(choices);
@@ -74,7 +74,7 @@ export async function renderManualCleanup({container,request,run,isCurrent,loadP
   try{const d=await request('storage/manual?'+p);if(!active(n))return;cutoff=d.cutoff;cursor=d.next_cursor;enabled=d.enabled===true;
    for(const row of d.items){
     if(row.cleanup_state==='cold')continue;
-    const c=el('article','','member-case'),label=el('label',row.case_id),box=el('input');box.type='checkbox';box.disabled=!row.eligible;box.dataset.eligible=String(row.eligible);box.setAttribute('aria-label','選取圖片 '+row.file_id);label.prepend(box);box.addEventListener('change',()=>{if(all){if(box.checked)all.excluded.delete(row.file_id);else all.excluded.set(row.file_id,row);}else if(box.checked)selected.set(row.file_id,row);else selected.delete(row.file_id);sync();});checkboxes.set(row.file_id,box);
+    const c=el('article','','member-case admin-compact-card'),label=el('label',row.case_id),box=el('input');box.type='checkbox';box.disabled=!row.eligible;box.dataset.eligible=String(row.eligible);box.setAttribute('aria-label','選取圖片 '+row.file_id);label.prepend(box);box.addEventListener('change',()=>{if(all){if(box.checked)all.excluded.delete(row.file_id);else all.excluded.set(row.file_id,row);}else if(box.checked)selected.set(row.file_id,row);else selected.delete(row.file_id);sync();});checkboxes.set(row.file_id,box);
     c.append(label,el('p',(Object.hasOwn(caseStatuses,row.status)?caseStatuses[row.status]:'狀態不明')+' · '+formatSize(row.size)));
     if(loadProof&&row.cleanup_state!=='deleting')c.append(button('預覽圖片',event=>void showProof(row,event.currentTarget)));
     c.append(el('p',row.reason));list.append(c);

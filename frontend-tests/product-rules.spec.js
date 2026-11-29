@@ -49,6 +49,49 @@ test('member profile separates ranking and sign-in from compact security status 
   expect(await profile.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
  }
 });
+test('Pages uses compact points and leaderboard sections with the published values',async({page})=>{
+ await page.setViewportSize({width:390,height:860});
+ await page.goto(scene({},'member'));await ready(page);
+ const hero=page.locator('.member-points-hero');
+ await expect(hero.locator('#member-points')).toHaveText('420');
+ await expect(hero.locator('#member-tier')).toHaveText('黃金');
+ await expect(hero.locator('img')).toBeVisible();
+ await expect(page.locator('#tier-progress')).toHaveAttribute('value','40');
+ await expect(page.locator('#tier-gap')).toContainText('180 點');
+ await page.goto(scene({},'leaderboards'));await ready(page);
+ await expect(page.locator('#board-member-rank')).toHaveText('#4');
+ await expect(page.locator('#board-results .is-self .board-self-label')).toHaveText('我');
+ await expect(page.locator('#board-results .is-self .points')).toHaveText('420 點');
+ await expect(page.locator('#board-member-summary .is-current')).toContainText('歷史累計');
+ await expect(page.locator('#board-progress')).toBeHidden();
+ expect(await page.locator('.leaderboard-grid').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+});
+test('Pages admin compact layouts cover work overview, campaigns, rankings, members and system',async({page})=>{
+ await page.setViewportSize({width:390,height:860});
+ const sceneFor=admin=>scene({identity:'admin',admin},'admin');
+ const panel=page.locator('#admin-panel');
+ await page.goto(sceneFor('overview'));await ready(page);
+ await expect(panel.locator('.admin-metric')).toHaveCount(5);
+ await page.locator('#admin-tabs').getByRole('button',{name:'活動管理',exact:true}).click();
+ await expect(panel.locator('.admin-compact-card').first()).toBeVisible();
+ await panel.getByRole('button',{name:'建立活動',exact:true}).click();
+ await expect(panel.locator('.admin-compact-editor')).toBeVisible();
+ await page.locator('#admin-tabs').getByRole('button',{name:'排行榜管理',exact:true}).click();
+ await expect(panel.locator('.admin-compact-card').first()).toBeVisible();
+ await page.goto(sceneFor('member-list'));await ready(page);
+ await expect(panel.locator('.admin-member-facts')).toHaveCount(2);
+ await panel.getByRole('button',{name:'詳細資料',exact:true}).first().click();
+ await expect(panel.getByText('詳細資料已載入。')).toBeVisible();
+ await page.locator('#admin-tabs').getByRole('button',{name:'系統',exact:true}).click();
+ await expect(panel.locator('.admin-backup-metrics .admin-metric')).toHaveCount(6);
+ await panel.getByRole('button',{name:'R2 手動清理',exact:true}).click();
+ await expect(panel.locator('.admin-compact-list').first()).toBeVisible();
+ await panel.getByRole('button',{name:'系統健康監控',exact:true}).click();
+ await expect(panel.locator('.health-cards .health-card')).toHaveCount(4);
+ await panel.getByRole('button',{name:'操作紀錄',exact:true}).click();
+ await expect(panel.getByRole('table',{name:'管理員操作紀錄'})).toBeVisible();
+ expect(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+});
 test('anonymous form selects campaign without classification or identity inputs',async({page})=>{
  await page.goto(scene({identity:'guest'},'submit'));await ready(page);
  await expect(page.locator('#nickname')).toBeHidden();await expect(page.locator('#player-id')).toBeHidden();

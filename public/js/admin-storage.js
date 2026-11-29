@@ -94,15 +94,16 @@ export function renderStorage(container, data, { node, button, mutate, reload, r
       usageButton.removeAttribute("aria-disabled");
     }
   });
-  if (request) section.append(usageButton, usageStatus);
+  const actions = node("div", "", "admin-compact-actions");
+  if (request) actions.append(usageButton);
   const inventoryButton = button("更新 R2 盤點（每次最多 200 個物件）", async () => {
     const r = await mutate("storage/inventory", {});
     await reload();
     return r;
   });
   inventoryButton.disabled = data.inventory_invalidated === true;
-  section.append(inventoryButton);
-  section.append(
+  actions.append(inventoryButton);
+  actions.append(
     button("檢查歷史圖片（dry-run）", async () => {
       const r = await mutate("storage/dry-run", {});
       section.append(
@@ -117,6 +118,8 @@ export function renderStorage(container, data, { node, button, mutate, reload, r
       );
     }),
   );
+  section.append(actions);
+  if (request) section.append(usageStatus);
   const q = data.drive_quota ?? { state: "unknown" };
   section.append(node("h3", "Google Drive 剩餘容量"));
   section.append(

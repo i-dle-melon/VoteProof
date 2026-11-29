@@ -47,6 +47,7 @@ const management = actor => ["admin", "super_admin"].includes(actor?.role);
 const tabs = { overview: "工作總覽", announcements:'彈窗公告', members:'會員管理', cases: copy("admin-copy-017"), exports: '圖片批次匯出', campaigns: copy("admin-copy-018"), leaderboards: copy("admin-copy-019"), submissions: '投稿開關', system: '系統', staff:'管理員管理' };
 const systemTabs = [['backups','Google Drive 備份'],['manualCleanup','R2 手動清理'],['healthMonitor','系統健康監控'],['audit',copy("admin-copy-022")]];
 const memberTabsList = [['members','會員列表'], ['activityStamps','活動集章'], ['tiers','會員等級'], ['blocks','會員封鎖']];
+const compactTabs = new Set(['overview','campaigns','leaderboards','members',...systemTabs.map(([key])=>key)]);
 const canUseTab=(actor,key)=>key==='staff'?actor?.role==='super_admin':['cases','overview','exports'].includes(key)||management(actor);
 
 export function adminUI(session) {
@@ -64,8 +65,9 @@ export function adminUI(session) {
   let campaignWatches=[];
   let adminInsightsStop=null;
   function collapseReview(){if(!expanded)return;expanded.panel.remove();for(const b of expanded.card.querySelectorAll("[aria-controls]"))b.setAttribute("aria-expanded","false");clearImages();expanded=null;}
-  const previewStampTab = PREVIEW && new URLSearchParams(location.search).get('preview_admin') === 'activity-stamps';
-  let visible = false, tab = previewStampTab ? 'activityStamps' : 'cases', sequence = 0, busy = false, controller = new AbortController(), urls = [], confirmedRole = null;
+  const previewTabs = new Map([['activity-stamps','activityStamps'],['overview','overview'],['campaigns','campaigns'],['leaderboards','leaderboards'],['member-list','members'],['system','backups']]);
+  const previewTab = PREVIEW ? previewTabs.get(new URLSearchParams(location.search).get('preview_admin')) : null;
+  let visible = false, tab = previewTab ?? 'cases', sequence = 0, busy = false, controller = new AbortController(), urls = [], confirmedRole = null;
   function clearImages() { for (const url of urls) URL.revokeObjectURL(url); urls = []; }
   function clearPanel() { adminInsightsStop?.();adminInsightsStop=null;for(const stop of campaignWatches)stop();campaignWatches=[];backupDialog?.close();backupDialog?.remove();backupDialog=null;memberContact?.cleanup();memberContact=null;blockDialog?.close();blockDialog?.remove();blockDialog=null;clearAlbumImages();selectedReviews.clear();collapseReview();sequence++; controller.abort(); controller = new AbortController(); clearImages(); $("admin-panel").replaceChildren(); $("admin-panel").setAttribute("aria-busy", "false"); $("admin-panel").inert = $("admin-tabs").inert = false; busy = false; }
   const access = new AdminAccess(session, actor => {
@@ -114,7 +116,13 @@ export function adminUI(session) {
     return data;
   };
   const mutate = (path, body) => request(path, { method: "POST", body });
-  function heading(title, copy) { $("admin-panel").append(node("h2", title)); if (copy) $("admin-panel").append(node("p", copy, "tiny")); }
+  function heading(title, copy) {
+    const panel = $("admin-panel"), headingNode = node("h2", title);
+    const toolbar = panel.querySelector(".admin-panel-toolbar.with-title");
+    if (toolbar) toolbar.prepend(headingNode);
+    else panel.append(headingNode);
+    if (copy) panel.append(node("p", copy, "tiny"));
+  }
   function formCard(title,container=$("admin-panel")) { const f = node("form", "", "admin-editor"); f.noValidate = false; f.append(node("h3", title)); container.append(f); return f; }
   function bindForm(form, action, errorTarget = null) {
     const born = sequence;
@@ -152,7 +160,9 @@ export function adminUI(session) {
     return dl;
   }
   async function paged(path, key, render, filters = new URLSearchParams(), { accept = () => true, emptyMessage } = {}) {
-    const list = node("div", "", path === "cases" ? "admin-case-list"+(reviewMode==="album"?" review-album":"") : "grid grid-2"), more = button(copy("admin-copy-028"), () => void run(async current => { await page(cursor, current); }));
+    const listClass = path === "cases" ? "admin-case-list"+(reviewMode==="album"?" review-album":"")
+      : ["campaigns","leaderboards"].includes(path) ? "admin-compact-list" : "grid grid-2";
+    const list = node("div", "", listClass), more = button(copy("admin-copy-028"), () => void run(async current => { await page(cursor, current); }));
     let cursor = null; const born = sequence;
     const page = async (after, current = () => sequence === born && visible) => {
       const previousCount = list.children.length, seen = new Set(after ? [after] : []);
@@ -348,22 +358,28 @@ export function adminUI(session) {
     }); await loadFiltered();
   }
   async function backupOverview() {
-    const box = node('section', '', 'member-case'); $('admin-panel').append(box);
-    box.append(node('h3', copy('backup-title')));
+    const box = node('section', '', 'admin-backup-overview'); $('admin-panel').append(box);
     try {
       const data = await request('backups');
+      const counts = data.counts, summary = node('dl','','admin-metric-grid admin-backup-metrics');
+      for (const [label,count] of [['未建立備份工作',data.missing],['已排入等待執行',counts.pending],['備份中',counts.processing],
+        ['成功',counts.confirmed],['失敗',counts.failed],['Drive 已移除或無法存取',counts.drive_unavailable??0]]) {
+        const metric = node('div','','admin-metric');
+        metric.append(node('dt',label,'tiny'),node('dd',text(count)));
+        summary.append(metric);
+      }
+      box.append(summary);
       renderStorage(box,data.storage,{node,button:(label,action)=>button(label,()=>void run(action)),mutate,reload:load,request,message:adminMessage,dialogActive:()=>busy||backupDialog?.open,onDialog:d=>{backupDialog=d;},onDialogClosed:d=>{if(backupDialog===d)backupDialog=null;}});
-      const unavailable = data.counts.drive_unavailable ?? 0;
-      box.append(node('p','未建立備份工作：'+data.missing+' · 已排入等待執行：'+data.counts.pending+' · 備份中：'+data.counts.processing+' · 成功：'+data.counts.confirmed+' · 失敗：'+data.counts.failed+' · Drive 已移除或無法存取：'+unavailable));
-      const jobs=node('details');jobs.append(node('summary','備份工作清單（已排入）'));
+      const jobs=node('details','','admin-compact-disclosure');jobs.append(node('summary','備份工作清單（已排入）'));
+      const jobActions=node('div','','admin-compact-actions');
       for(const [key,label] of Object.entries({...backupLabels,drive_unavailable:'Drive 已移除或無法存取'})){const open=button(label+'：'+(data.counts[key]??0),()=>{
         if(busy||backupDialog?.open)return;backupDialog=missingBackupDialog({request,node,button,opener:open,message:adminMessage,jobStatus:key,onClose:()=>{backupDialog=null;}});
-      });jobs.append(open);}box.append(jobs);
+      });jobActions.append(open);}jobs.append(jobActions);box.append(jobs);
       if (!data.ready) box.append(node('p', copy(data.enabled ? 'backup-unconfigured' : 'backup-off'), 'tiny'));
       if (data.transport === 'apps_script_pull') box.append(node('p', copy('backup-relay'), 'tiny'));
       if (data.transport === 'apps_script_pull' && data.ready) box.append(node('p', copy('backup-ready'), 'tiny'));
       if (data.blocked_error_code) box.append(node('p', backupErrors[data.blocked_error_code] ?? backupErrors.INTERNAL, 'notice warn'));
-      const missing = node('details');
+      const missing = node('details','','admin-compact-disclosure');
       missing.append(node('summary', copy('backup-missing') + '：' + data.missing));
       const showMissing = button('查看未排入備份清單', () => {
         if (busy || backupDialog?.open) return;
@@ -493,12 +509,22 @@ export function adminUI(session) {
   }
   async function campaigns() {
     heading(copy("admin-copy-018"), copy("admin-copy-059"));
-    $("admin-panel").append(button(copy("admin-copy-060"), () => campaignEditor(null), "btn btn-primary"));
+    const toolbar = node('div','','admin-compact-actions');
+    toolbar.append(button(copy("admin-copy-060"), () => campaignEditor(null), "btn btn-primary"));
+    $("admin-panel").append(toolbar);
     await paged("campaigns", "campaigns", row => {
       // Classification is Admin metadata; historical unknown IDs stay visible.
-      const c = node("article", "", "member-case"), badge=node("span","","status");
-      campaignWatches.push(watchCampaignStatus(row,status=>{badge.textContent=statusNames[status];}));
-      c.append(node("h3", row.name), badge, node("p",'活動分類：'+row.category+(row.solo_target?' · '+row.solo_target:'')), node("p", stamp(row.start_at) + " ～ " + stamp(row.end_at) + copy("admin-copy-061")), node("p", `每次通過 ${row.points_per_proof} 點 · ` + (row.daily_limit === null ? copy("admin-copy-062") : row.daily_limit === 0 ? copy("admin-copy-063") : `每日最多 ${row.daily_limit} 次計分`)), button(row.status === "archived" ? copy("admin-copy-064") : copy("admin-copy-065"), () => campaignEditor(row))); return c;
+      const c = node("article", "", "member-case admin-compact-card"), badge=node("span","","status"),
+        title=node('header','','admin-compact-card-heading'), actions=node('div','','admin-compact-actions');
+      campaignWatches.push(watchCampaignStatus(row,status=>{
+        badge.textContent=statusNames[status];badge.classList.toggle('approved',status==='active');
+      }));
+      title.append(node("h3",row.name),badge);
+      actions.append(button(row.status === "archived" ? copy("admin-copy-064") : copy("admin-copy-065"), () => campaignEditor(row)));
+      c.append(title,node("p",row.category+(row.solo_target?' · '+row.solo_target:''),'tiny'),
+        node("p",stamp(row.start_at) + " ～ " + stamp(row.end_at) + copy("admin-copy-061"),'tiny'),
+        node("p",`每次通過 ${row.points_per_proof} 點 · ` + (row.daily_limit === null ? copy("admin-copy-062") : row.daily_limit === 0 ? copy("admin-copy-063") : `每日最多 ${row.daily_limit} 次計分`)),actions);
+      return c;
     });
   }
   async function campaignEditor(row) {
@@ -509,6 +535,7 @@ export function adminUI(session) {
       if(row){content=await request('campaigns/'+row.campaign_id+'/guidance');if(born!==sequence||!visible)return;}
     } catch(error) {if(born===sequence)$('admin-status').textContent=adminMessage(error);return;}
     const f = formCard(row ? copy("admin-copy-065") : copy("admin-copy-060")), locked = row && row.status !== "draft";
+    f.classList.add('admin-compact-editor');
     f.dataset.campaignEditor='';
     if (!row) field(f, "campaign_id", copy("admin-copy-067"), "text", "", { required: true, placeholder: "英文、數字、連字號或底線", pattern: "[A-Za-z0-9][A-Za-z0-9_-]{0,99}", maxLength: 100 });
     field(f, "name", copy("admin-copy-068"), "text", row?.name, { required: true, maxLength: 100 }); const category=field(f, "category", copy("admin-copy-069"), "select", row?.category??"Solo", { required: true, choices:[["Solo","Solo"],["團體","團體"]],disabled:Boolean(locked || row?.solo_target) });
@@ -560,21 +587,28 @@ export function adminUI(session) {
   }
   async function boards() {
     heading(copy("admin-copy-019"), copy("admin-copy-084"));
-    const actions = node("div", "", "tabs review-modes");
+    const actions = node("div", "", "admin-compact-actions");
     const archived = button("已封存", () => { if(busy)return; boardsArchived = !boardsArchived; void load(); }, "tab");
     archived.setAttribute("aria-pressed", String(boardsArchived));
     actions.append(button(copy("admin-copy-085"), () => { boardsArchived = false; void boardEditor(null); }, "btn btn-primary"), archived);
     $("admin-panel").append(actions);
     await paged("leaderboards", "leaderboards", row => {
-      const c = node("article", "", "member-case"); c.append(node("h3", row.name), node("span", statusNames[row.status], "status"), node("p", row.is_public ? copy("admin-copy-086") : copy("admin-copy-087")));
+      const c = node("article", "", "member-case admin-compact-card"), title=node('header','','admin-compact-card-heading'),
+        flags=node('div','','admin-card-flags'), actions=node('div','','admin-compact-actions');
+      title.append(node("h3",row.name),node("span",statusNames[row.status],"status"));
+      flags.append(node("span",row.is_public ? copy("admin-copy-086") : copy("admin-copy-087"),"status neutral"));
+      c.append(title,flags);
       if(row.system_fixed || row.type==="all_time"){
-        c.append(node("span","系統固定計分範圍","status neutral"),node("p",row.rule??"由正式歷史積分即時統計，無需重建。"));
-        c.append(row.presentation_enabled===true?button('設定顯示',()=>systemBoardEditor(row)):node('p','顯示設定尚未啟用；目前維持既有排行榜設定。','tiny'));
+        flags.append(node("span","系統固定計分範圍","status neutral"));
+        c.append(node("p",row.rule??"由正式歷史積分即時統計，無需重建。",'tiny'));
+        actions.append(row.presentation_enabled===true?button('設定顯示',()=>systemBoardEditor(row)):node('p','顯示設定尚未啟用；目前維持既有排行榜設定。','tiny'));
+        c.append(actions);
         return c;
       }
-      if(row.is_current_comeback)c.append(node("span","本次回歸","status comeback"));
-      c.append(button(copy("admin-copy-088"), () => boardEditor(row)), button(copy("admin-copy-089"), () => void boardResults(row)));
-      if (row.status !== "archived") c.append(button(copy("admin-copy-090"), () => { if (window.confirm(copy("admin-copy-091"))) void run(async current => { await mutate("leaderboards/" + row.leaderboard_id + "/rebuild", { expected_version: row.version }); if (current()) await load(); }); },'btn status rejected')); return c;
+      if(row.is_current_comeback)flags.append(node("span","本次回歸","status comeback"));
+      actions.append(button(copy("admin-copy-088"), () => boardEditor(row)), button(copy("admin-copy-089"), () => void boardResults(row)));
+      if (row.status !== "archived") actions.append(button(copy("admin-copy-090"), () => { if (window.confirm(copy("admin-copy-091"))) void run(async current => { await mutate("leaderboards/" + row.leaderboard_id + "/rebuild", { expected_version: row.version }); if (current()) await load(); }); },'btn status rejected'));
+      c.append(actions);return c;
     }, boardsArchived ? new URLSearchParams({status:"archived"}) : new URLSearchParams(), {
       accept: row => (row.status === "archived") === boardsArchived,
       emptyMessage: boardsArchived ? "尚無已封存的排行榜。" : undefined,
@@ -589,6 +623,7 @@ export function adminUI(session) {
   }
   function systemBoardEditor(row){
     if(busy||row.presentation_enabled!==true)return;clearPanel();heading('排行榜顯示設定');const f=formCard(row.name);
+    f.classList.add('admin-compact-editor');
     field(f,'name','按鈕顯示名稱','text',row.name,{required:true,maxLength:100});
     field(f,'top_n','顯示前幾名','number',row.top_n,{required:true,min:1,max:100,step:1});
     const enabled=field(f,'is_public','顯示此排行榜','select',row.is_public?'true':'false',{choices:[['true','顯示'],['false','隱藏']]});
@@ -603,6 +638,7 @@ export function adminUI(session) {
       campaigns.push(...data.campaigns);cursor=data.next_cursor;
     }while(cursor);}catch(error){if(born===sequence)$('admin-status').textContent=adminMessage(error);return;}
     const f = formCard(row ? copy("admin-copy-098") : copy("admin-copy-085"));
+    f.classList.add('admin-compact-editor');
     f.dataset.boardEditor='';
     if(row)field(f,"leaderboard_id",copy("admin-copy-099"),"text",row.leaderboard_id,{readOnly:true});
     else f.append(node('p','排行榜代號由系統產生，建立後固定不變。','tiny'));
@@ -671,16 +707,18 @@ export function adminUI(session) {
   }
   async function overview(){
     heading('工作總覽','全站案件統計：已通過包含已完成，未通過包含重複投稿，撤銷獨立計算。會員包含停權會員。');
-    const totals=await request('overview'),grid=node('div','','grid grid-4');
-    const members=node('article','','activity-card');members.dataset.memberTotal='';members.append(node('span','會員總數','tiny'),node('strong',String(totals.member_count)));
+    const totals=await request('overview'),grid=node('div','','admin-metric-grid');
+    const members=node('article','','admin-metric');members.dataset.memberTotal='';members.append(node('span','會員總數','tiny'),node('strong',String(totals.member_count)));
     if(management(access.actor)){const lookup=button('會員查詢',()=>memberContact.open(),'btn btn-white');members.classList.add('member-total-contact');members.append(lookup);memberContact=memberContactUI({request,opener:lookup});}
     grid.append(members);
     for(const [state,label] of [['pending','待審核'],['approved','已通過'],['rejected','未通過'],['revoked','已撤銷']]){
-      const card=node('article','','activity-card');card.append(node('span',label,'tiny'),node('strong',String(totals.case_totals?.[state]??'尚未取得全站統計')));
+      const card=node('article','','admin-metric');card.append(node('span',label,'tiny'),node('strong',String(totals.case_totals?.[state]??'尚未取得全站統計')));
       if(state!=='revoked'){card.classList.add('member-total-contact');card.append(button('日期區間',()=>overviewDates(state,label)));}grid.append(card);
     }
-    $('admin-panel').append(grid,button('前往案件審核',()=>{tab='cases';void load();},'btn btn-primary'));
-    if(management(access.actor)){const gate=await request('submissions');$('admin-panel').append(node('p',gate.submissions_enabled?'收件：開放投稿':'收件：目前暫停投稿','notice info'));}
+    const actions=node('div','','admin-compact-actions admin-overview-actions');
+    actions.append(button('前往案件審核',()=>{tab='cases';void load();},'btn btn-primary'));
+    $('admin-panel').append(grid,actions);
+    if(management(access.actor)){const gate=await request('submissions');actions.append(node('span',gate.submissions_enabled?'收件：開放投稿':'收件：目前暫停投稿',gate.submissions_enabled?'status approved':'status neutral'));}
   }
   function overviewDates(state,label){
     const dialog=node('dialog','','admin-range-dialog'),f=node('form','','admin-filter');f.append(node('h3',label+' · 投稿日期時間區間（台灣時間）'));
@@ -752,6 +790,7 @@ export function adminUI(session) {
     await run(async current => {
       const actor = await access.check(controller.signal); if (!current()) return;
       if (!canUseTab(actor,tab)) tab = "cases";
+      $("admin-panel").classList.toggle('admin-compact-panel',compactTabs.has(tab));
       $("admin-tabs").replaceChildren();
       for (const [key, label] of Object.entries(tabs)) if (canUseTab(actor,key)) {
         const active=tab===key||key==='members'&&memberTabsList.some(([child])=>child===tab)||key==='system'&&systemTabs.some(([child])=>child===tab);
@@ -761,7 +800,12 @@ export function adminUI(session) {
       if(memberTabsList.some(([key])=>key===tab))for(const [key,label]of memberTabsList){const b=button(label,()=>{if(!busy){tab=key;void load();}},'btn '+(tab===key?'btn-primary':'btn-white'));b.setAttribute('aria-pressed',String(tab===key));memberTabs.append(b);}
       const systemNav=node('nav','','tabs');systemNav.setAttribute('aria-label','系統功能');
       if(systemTabs.some(([child])=>child===tab))for(const [key,label] of systemTabs){const b=button(label,()=>{if(!busy){tab=key;void load();}},'btn '+(tab===key?'btn-primary':'btn-white'));b.setAttribute('aria-pressed',String(tab===key));systemNav.append(b);}
-      toolbar.append(memberTabs,systemNav,button(copy("admin-copy-144"), () => void load()));$("admin-panel").append(toolbar);await loaders[tab]();
+      if (compactTabs.has(tab) && !memberTabs.childElementCount && !systemNav.childElementCount) toolbar.classList.add('with-title');
+      if (memberTabs.childElementCount) toolbar.append(memberTabs);
+      if (systemNav.childElementCount) toolbar.append(systemNav);
+      toolbar.append(button(copy("admin-copy-144"), () => void load()));
+      $("admin-panel").append(toolbar);
+      await loaders[tab]();
     }, born);
   }
   $("admin-retry").addEventListener("click", () => void load());

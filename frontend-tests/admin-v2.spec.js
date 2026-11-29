@@ -24,7 +24,9 @@ test('backup list shows files moved to Drive trash separately from successes',as
  state.backups=[{file_id:randomUUID(),case_id:state.caseId,status:'drive_unavailable',drive_presence:'trashed',created_at:1790000000,attempts:1}];
  await ready(page);await tab(page,'Google Drive 備份');
  const panel=page.locator('#admin-panel');
- await expect(panel).toContainText('成功：0 · 失敗：0 · Drive 已移除或無法存取：1');
+ const metrics=panel.locator('.admin-backup-metrics');
+ for(const [label,value] of [['成功','0'],['失敗','0'],['Drive 已移除或無法存取','1']])
+   await expect(metrics.locator('div').filter({has:page.getByText(label,{exact:true})}).locator('dd')).toHaveText(value);
  await panel.getByText('備份工作清單（已排入）',{exact:true}).click();
  await panel.getByRole('button',{name:'Drive 已移除或無法存取：1',exact:true}).click();
  await expect(page.getByRole('dialog')).toContainText('Drive 圖片已移到垃圾桶');

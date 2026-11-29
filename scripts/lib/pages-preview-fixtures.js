@@ -14,6 +14,15 @@ export const identity = {
   player_id: "fan_yeh", fan_id:"fan_yeh",
   status: "active",
 };
+const memberListExamples = [
+  { member_id:'PREVIEW-MEMBER-101', nickname:'展示會員・假資料', fan_id:'preview_fan_101', status:'active',
+    created_at:'2026-10-01T02:00:00Z', tier:{name:'黃金'}, total_points:420,
+    proof_counts:{total:46,pending:2,approved:42,rejected:2}, login_methods:['Google'] },
+  { member_id:'PREVIEW-MEMBER-102', nickname:'展示已封鎖會員・假資料', fan_id:'preview_fan_102', status:'suspended',
+    created_at:'2026-10-08T02:00:00Z', tier:{name:'普通'}, total_points:0,
+    proof_counts:{total:2,pending:0,approved:0,rejected:2}, login_methods:['Google'],
+    blocked_reason:'展示狀態・假資料', blocked_at:'2026-10-17T02:00:00Z' },
+];
 export const campaign = {
   campaign_id: "PREVIEW-CAMPAIGN",
   name: "展示回歸應援・假資料",
@@ -241,11 +250,19 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
   if(p.startsWith('/api/admin/members-overview')||p.startsWith('/api/admin/health-monitor')){
     if(!isManager||previewLoggedOut)return reply('ADMIN_FORBIDDEN',403);
     if(method!=='GET')return reply('UI_PREVIEW_ONLY',403);
-    // P1 Preview never presents invented members or monitoring measurements.
-    if(p==='/api/admin/members-overview')return reply({members:[],next_cursor:null,page_size:20,search_mode:'all'});
+    const examples = new URLSearchParams(location.search).get('preview_admin') === 'member-list' && state.data !== 'empty' ? memberListExamples : [];
+    if(p==='/api/admin/members-overview'){
+      const fanId=url.searchParams.get('fan_id'),nickname=url.searchParams.get('nickname');
+      const status=url.searchParams.get('status') ?? 'all';
+      const members=examples.filter(m=>(status==='all'||m.status===status)&&(!fanId||m.fan_id===fanId)&&(!nickname||m.nickname.startsWith(nickname)));
+      return reply({members,next_cursor:null,page_size:20,search_mode:nickname?'nickname_prefix_case_sensitive':'all'});
+    }
     if(p.endsWith('/transactions'))return reply({transactions:[],next_cursor:null,page_size:20});
     if(p.endsWith('/cases'))return reply({cases:[],next_cursor:null,page_size:20});
-    if(p.startsWith('/api/admin/members-overview/'))return reply('NOT_FOUND',404);
+    if(p.startsWith('/api/admin/members-overview/')){
+      const member=examples.find(m=>p.endsWith('/'+m.member_id));
+      return member?reply({member}):reply('NOT_FOUND',404);
+    }
     if(p.endsWith('/summary')&&url.searchParams.get('view')==='overview')return reply({schema_compatibility:'p1_legacy_0028_v1',view:'overview',checked_at:null,checks:Object.fromEntries(['api','upload','storage','backup'].map(k=>[k,{state:'unknown',message:'UI PREVIEW：沒有正式監控資料；UNKNOWN。'}]))});
     if(p.endsWith('/summary'))return reply({schema_compatibility:'p1_legacy_0028_v1',checked_at:null,upload_failures:{count:null,coverage:'partial_coverage'},backup_failures:{count:null,coverage:'unsupported'},cleanup_failures:{count:null,coverage:'unsupported'},pending_operations:{count:null,legacy_ack_unverified:true},storage:{used_bytes:null,budget_bytes:null,observed_at:null,trusted_until:null,blocked:true,cleanup_mode:'dry-run'}});
     if(p.endsWith('/events'))return reply({schema_compatibility:'p1_legacy_0028_v1',events:[],next_cursor:null,page_size:20,coverage:'unsupported',message:'UI PREVIEW：沒有正式監控資料，UNKNOWN。'});

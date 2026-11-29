@@ -581,7 +581,11 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
             </div>
             <div class="grid grid-2 leaderboard-grid">
               <article class="card leader-card">
-                <h2 class="board-caption" id="board-name"></h2><p id="board-rule-status" class="tiny" role="status" hidden></p>
+                <header class="board-heading">
+                  <h2 class="board-caption" id="board-name"></h2>
+                  <p id="board-generated" class="tiny"></p>
+                </header>
+                <p id="board-rule-status" class="tiny" role="status" hidden></p>
                 <progress
                   class="board-progress"
                   id="board-progress"
@@ -590,7 +594,6 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
                   aria-label="排行榜載入狀態"
                 ></progress>
                 <p id="boards-message" role="status" aria-live="polite"></p>
-                <p id="board-generated" class="tiny"></p>
                 <div class="leaderboard-list" id="board-table" hidden>
                   <table>
                     <caption class="sr-only">
@@ -615,10 +618,10 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
                 </p>
                 <a class="btn btn-soft" href="#login" id="board-position-login">會員登入</a>
                 <div id="board-position-content" hidden>
-                  <div class="profile-banner board-profile">
+                  <div class="board-profile">
                     <span class="big-avatar" id="board-member-avatar" aria-hidden="true"></span>
                     <div class="profile-info">
-                      <strong id="board-member-name"></strong><span>目前排行榜</span>
+                      <strong id="board-member-name"></strong><span id="board-member-board">目前排行榜</span>
                     </div>
                     <div class="score-box">
                       <strong id="board-member-rank">—</strong
@@ -626,9 +629,7 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
                     </div>
                   </div>
                   <div id="board-member-summary"></div>
-                  <p class="notice info">
-                    📌 這裡顯示已公布排行榜中的成績；未列入名單時，不推估名次。
-                  </p>
+                  <p class="board-position-note">僅顯示已載入的公開成績。</p>
                 </div>
               </aside>
             </div>
@@ -1215,7 +1216,7 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
                     </div>
                   </section>
                 </form>
-                <article class="card form-card">
+                <article class="card form-card member-results-card">
                   <div class="member-points-tabs" id="member-points-tabs" role="tablist" aria-label="會員成果">
                     <button id="member-points-tab" type="button" role="tab" aria-selected="true" aria-controls="member-points-panel">點數與目前等級</button>
                     <button id="member-achievements-tab" type="button" role="tab" aria-selected="false" aria-controls="member-achievements-panel" tabindex="-1">活動成果集章</button>
@@ -1223,18 +1224,26 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
                   <div id="member-points-panel" role="tabpanel" aria-labelledby="member-points-tab" tabindex="0">
                     <p id="points-status" role="status" aria-live="polite">正在載入…</p>
                     <div id="points-content" hidden>
-                      <p>目前點數 <strong class="point-total" id="member-points"></strong></p>
-                      <div class="tier-artwork" id="member-tier-artwork"></div>
-                      <p>目前等級：<strong id="member-tier"></strong></p>
+                      <div class="member-points-hero">
+                        <div>
+                          <p class="member-points-value">目前點數 <strong class="point-total" id="member-points"></strong></p>
+                          <p class="member-tier-current">目前等級：<strong id="member-tier"></strong></p>
+                        </div>
+                        <div class="tier-artwork" id="member-tier-artwork"></div>
+                      </div>
                       <p id="tier-message"></p>
-                      <div id="tier-next" hidden>
-                        <label for="tier-progress">升級進度</label>
-                        <p id="tier-points"></p>
+                      <div class="member-tier-next" id="tier-next" hidden>
+                        <div class="member-tier-progress-head">
+                          <label for="tier-progress">本級升級進度</label>
+                          <p id="tier-points"></p>
+                        </div>
                         <progress id="tier-progress" max="100" value="0"></progress>
                         <p id="tier-gap"></p>
                       </div>
                     </div>
-                    <button class="btn btn-white" type="button" id="member-refresh">重新載入</button>
+                    <div class="member-points-actions">
+                      <button class="btn btn-white" type="button" id="member-refresh">重新載入</button>
+                    </div>
                   </div>
                   <div id="member-achievements-panel" class="achievements" role="tabpanel" aria-labelledby="member-achievements-tab" tabindex="0" hidden></div>
                 </article>

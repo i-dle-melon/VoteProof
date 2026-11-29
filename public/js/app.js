@@ -587,6 +587,7 @@ function renderBoardPosition() {
   $("board-member-summary").replaceChildren();
   $("board-member-name").textContent = identity?.nickname ?? "";
   $("board-member-avatar").textContent = [...(identity?.nickname ?? "")][0] || "◎";
+  $("board-member-board").textContent = currentBoard?.name || "目前排行榜";
   $("board-member-rank").textContent = "—";
   $("board-member-points").textContent = "—";
   if (!identity) { $("board-position-message").textContent = "登入後可查看你在已公布成績中的位置。"; return; }
@@ -596,6 +597,7 @@ function renderBoardPosition() {
   for (const board of publicBoards) {
     const result = board.rankings?.find(row => row.member_id === identity.member_id);
     const line = node("div", undefined, "mini-kpi");
+    line.classList.toggle("is-current", board.leaderboard_id === currentBoard?.leaderboard_id);
     line.append(node("span", board.name), node("strong", result ? Number(result.points).toLocaleString("zh-TW") : "—"));
     $("board-member-summary").append(line);
   }
@@ -653,13 +655,21 @@ function renderBoard(board) {
   if (!board.rankings.length) { $("boards-message").textContent = "這個排行榜目前還沒有成績。"; return; }
   for (const row of board.rankings) {
     // Keep authoritative snapshot ranks and order, including gaps and ties.
-    const tr = node("tr"), rank = node("td"), name = node("td", undefined, "grow");
-    tr.classList.toggle("is-self",row.member_id===member.session.member?.member_id);
+    const tr = node("tr"), rank = node("td"), name = node("td", undefined, "board-entry-name");
+    const own = Boolean(member.session.member && row.member_id === member.session.member.member_id);
+    tr.classList.toggle("is-self", own);
     rank.append(node("span", String(row.rank), "rank-badge" + (Number(row.rank) <= 3 ? " top" : "")));
-    name.append(node("strong", row.nickname ?? "—"), node("span", board.name));
-    const tier=node("span",undefined,"tier-inline"),art=node("span");
-    if(row.tier?.tier_id){renderTierArtwork(art,row.tier.tier_id);tier.append(art,node("span",tierArtwork(row.tier.tier_id)?.name??"等級未提供"));}else tier.append(node("span","等級未提供"));
-    if(row.fan_id)name.append(node("span","粉絲 ID · "+row.fan_id,"tiny"));name.append(tier);
+    const heading = node("div", undefined, "board-row-name");
+    heading.append(node("strong", row.nickname ?? "—"));
+    if (own) heading.append(node("span", "我", "board-self-label"));
+    const meta = node("div", undefined, "board-row-meta"), tier = node("span", undefined, "tier-inline");
+    if (row.fan_id) meta.append(node("span", "粉絲 ID · " + row.fan_id));
+    const art = node("span");
+    renderTierArtwork(art, row.tier?.tier_id);
+    if (art.childElementCount) tier.append(art);
+    tier.append(node("span", tierArtwork(row.tier?.tier_id)?.name ?? "等級未提供"));
+    meta.append(tier);
+    name.append(heading, meta);
     tr.append(rank, name, node("td", Number(row.points).toLocaleString("zh-TW") + " 點", "points"), node("td", String(row.proof_count ?? "—"), "board-proof-count"));
     $("board-results").append(tr);
   }

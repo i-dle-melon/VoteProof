@@ -116,6 +116,39 @@ test('negative prefix is checked even when final proof balance is zero and membe
   await member('bad','suspended');await tx('bad',-10,'proof_revoked',1);await tx('bad',10,'proof_approved',2);
   await assert.rejects(liveBoardRanking(db,base),e=>e.code==='LEADERBOARD_SERVICE_UNAVAILABLE');
 });
+test('last scoped transaction includes members who cannot rank',async()=>{
+  await member('A');await member('B','suspended');await member('C');
+  await tx('A',10,'proof_approved',1);
+  await tx('B',20,'proof_approved',2);
+  await tx('C',-3,'manual_adjustment',3);
+  const result=await liveBoardRanking(db,base);
+  assert.deepEqual(result.rankings.map(r=>r.member_id),['A']);
+  assert.equal(result.generated_at,'2026-01-01T00:00:03.000Z');
+});
+test('cold history ranking reads the ledger within the native D1 row budget',async()=>{
+  const transactionCount=4000;
+  await db.batch([
+    db.prepare(`WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM seq WHERE i<49)
+      INSERT INTO members SELECT printf('M%03d',i),'Member','fan'||i,'active' FROM seq`),
+    db.prepare(`WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM seq WHERE i<?-1)
+      INSERT INTO point_transactions SELECT printf('T%05d',i),printf('M%03d',i%50),3,'proof_approved',
+        strftime('%Y-%m-%dT%H:%M:%fZ','2026-11-01',(i/50)||' seconds'),'C','Solo','2026-11-01' FROM seq`).bind(transactionCount),
+  ]);
+  const metrics=[];
+  const measured={
+    prepare(sql){return {bind(...values){return {async all(){
+      const result=await db.prepare(sql).bind(...values).all();
+      metrics.push(result.meta);
+      return result;
+    }};}};},
+  };
+  const result=await liveBoardRanking(measured,{...base,top_n:10});
+  assert.equal(result.rankings.length,10);
+  assert.equal(result.rankings[0].points,240);
+  assert.equal(metrics.length,1);
+  assert.equal(metrics[0].rows_written,0);
+  assert.ok(metrics[0].rows_read<9*transactionCount,`D1 rows read: ${metrics[0].rows_read}`);
+});
 test('one SQL snapshot, bounded public payload and no extra query after a concurrent append',async()=>{
   await member('A');await tx('A',10,'proof_approved',1);const expected=await reference(scopes[2]);let calls=0;
   const wrapped={prepare(sql){const prepared=db.prepare(sql);return{bind(...args){const bound=prepared.bind(...args);return{async all(){calls++;const result=await bound.all();await tx('A',100,'manual_adjustment',2);return result;}};}};}};

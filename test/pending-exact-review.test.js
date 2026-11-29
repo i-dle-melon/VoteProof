@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import {exactFixture} from './helpers/exact-classification-fixture.mjs';
 import {fencedRequest} from '../src/lib/prelaunch-reset-fence.js';
 import {origin} from './helpers/embedded-case-runtime.mjs';
+import {localPrehashCase} from '../scripts/lib/local-prehash-case-fixture.mjs';
 const upgrade=fs.readFileSync('migrations-exact-pending-classification/0001_pending_duplicate.sql','utf8');
+const indexedApproval=fs.readFileSync('migrations-exact-classification/0002_indexed_approval_guard.sql','utf8');
 globalThis.fetch=async url=>{assert.equal(String(url),'https://challenges.cloudflare.com/turnstile/v0/siteverify');return Response.json({success:true});};
 const data=async r=>{const b=await r.json();assert.equal(r.status,200,JSON.stringify(b));return b.data;};
 const items=cases=>cases.map(c=>({case_id:c.data.case_id,expected_version:0}));
@@ -97,6 +99,61 @@ test('stale CAS, bad CSRF and non-admin cannot auto-classify; manually classifie
 test('historical approval resolution does not require the pending upgrade; old trigger still protects duplicates',async t=>{
  const f=await exactFixture(t,{pendingUpgrade:false,legacyWriter:true}),root=await f.proof(),copy=await f.proof();await data(await f.review(root,'approve'));
  assert.equal((await data(await f.review(copy,'approve'))).status,'duplicate');
+});
+
+test('verified legacy uploads and direct uploads can be the reviewed case or the original',async t=>{
+ const f=await exactFixture(t,{legacyWriter:true});
+ f.sqlite.exec('BEGIN;'+indexedApproval+'COMMIT;');
+ async function legacy(campaign){
+  let proof;
+  const seeded=await withFence(f,async db=>{
+   proof=await localPrehashCase({db,bucket:f.bucket},{
+    member:f.a,verified:true,metadata:{campaign_id:campaign,vote_type:'團體'},
+   });
+  });
+  assert.equal(seeded.status,200);
+  assert.equal(f.read('SELECT COUNT(*) n FROM case_verified_sha256_sources WHERE case_internal_id=?',proof.id).n,1);
+  return {data:proof};
+ }
+ async function expectGuardConflict(proof){
+  f.env.EXACT_DUPLICATE_CLASSIFICATION_ENABLED='false';
+  try{
+   const response=await f.review(proof,'approve');
+   assert.equal(response.status,409);
+   assert.equal((await response.json()).error.code,'EXACT_DUPLICATE_REVIEW_CONFLICT');
+  }finally{f.env.EXACT_DUPLICATE_CLASSIFICATION_ENABLED='true';}
+ }
+ const directCopy=await f.proof(),legacyRoot=await legacy('A');
+ assert.equal((await data(await f.review(legacyRoot,'approve'))).status,'approved');
+ await expectGuardConflict(directCopy);
+ const fromLegacy=await data(await f.review(directCopy,'approve'));
+ assert.equal(fromLegacy.status,'duplicate');
+ assert.equal(fromLegacy.duplicate_of_case_id,legacyRoot.data.case_id);
+
+ const directRoot=await f.proof(f.a,'B'),legacyCopy=await legacy('B');
+ assert.equal((await data(await f.review(directRoot,'approve'))).status,'approved');
+ await expectGuardConflict(legacyCopy);
+ const fromDirect=await data(await f.review(legacyCopy,'approve'));
+ assert.equal(fromDirect.status,'duplicate');
+ assert.equal(fromDirect.duplicate_of_case_id,directRoot.data.case_id);
+ assert.equal(f.read('SELECT COUNT(*) n FROM point_transactions').n,2);
+});
+
+test('indexed D1 guard prevents a second award when competing reviewers skip the Worker lookup',async t=>{
+ const f=await exactFixture(t,{pendingUpgrade:false,legacyWriter:true});
+ const first=await f.proof(),second=await f.proof();
+ assert.equal(first.data.status,'pending');
+ assert.equal(second.data.status,'pending');
+ f.sqlite.exec('BEGIN;'+indexedApproval+'COMMIT;');
+ // The database policy stays enabled while exercising the older review path.
+ f.env.EXACT_DUPLICATE_CLASSIFICATION_ENABLED='false';
+ const results=await Promise.all([f.review(first,'approve'),f.review(second,'approve')]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+ assert.equal((await results.find(r=>r.status===409).json()).error.code,'EXACT_DUPLICATE_REVIEW_CONFLICT');
+ assert.equal(f.read("SELECT COUNT(*) n FROM cases WHERE status='approved'").n,1);
+ assert.equal(f.read('SELECT COUNT(*) n,SUM(points) total FROM point_transactions').total,3);
+ assert.equal(f.read('SELECT COUNT(*) n FROM point_transactions').n,1);
+ assert.equal(f.read("SELECT COUNT(*) n FROM admin_audit_logs WHERE action='approve'").n,1);
 });
 
 test('new Runtime without new trigger fails closed on pending match; DDL failure restores original guard',async t=>{

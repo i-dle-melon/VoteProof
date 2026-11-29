@@ -35,29 +35,33 @@ export const CAMPAIGN_LEDGER_CTE = rankingCte(storedScope + `
   JOIN point_adjustment_campaigns a ON a.campaign_id=c.campaign_id
   JOIN point_transactions t ON t.transaction_id=a.transaction_id
   WHERE b.leaderboard_id=? AND b.type='campaign' AND (b.vote_type IS NULL OR b.vote_type=c.category)`);
+// Validate all scoped history, including zero/negative or suspended members.
+const INVALID_HISTORY = `running_proofs < 0
+  OR typeof(running_points) != 'integer' OR abs(running_points) > 9007199254740991
+  OR typeof(running_proofs) != 'integer' OR running_proofs > 9007199254740991
+  OR created_at NOT GLOB '????-??-??T??:??:??.???Z'`;
+export const INTEGRITY_SQL = `(SELECT COUNT(*) FROM history WHERE ${INVALID_HISTORY})`;
+
 // Read-only equivalent of the snapshot CTE. A final uninterrupted suffix starts
 // at the LAST transition into the final (points, proofs) pair. The preceding
 // pair is obtained by subtracting this row's deltas, so no departure/history
-// self-join or second grouped ledger scan is needed. Chronological ordering and
-// the full history used by INTEGRITY_SQL remain identical to manual snapshots.
+// self-join is needed. Aggregate rank, timestamp and integrity together before
+// joining member profiles so later consumers only read one row per member.
 export const liveRankingCte = scope => `WITH scoped AS (${scope}), history AS (
   SELECT *, SUM(points) OVER w AS running_points, SUM(proof_delta) OVER w AS running_proofs,
     SUM(points) OVER (PARTITION BY member_id) AS final_points,
     SUM(proof_delta) OVER (PARTITION BY member_id) AS final_proofs FROM scoped
   WINDOW w AS (PARTITION BY member_id ORDER BY created_at, CASE WHEN category = 'proof_revoked' THEN 1 ELSE 0 END, transaction_id ROWS UNBOUNDED PRECEDING)
-), candidates AS (
-  SELECT h.member_id,m.nickname,h.final_points AS points,h.final_proofs AS proof_count,
-    MAX(CASE WHEN h.running_points=h.final_points AND h.running_proofs=h.final_proofs
-      AND (h.running_points-h.points!=h.final_points OR h.running_proofs-h.proof_delta!=h.final_proofs)
-      THEN h.created_at END) AS reached_at
-  FROM history h JOIN members m USING(member_id) WHERE m.status='active' AND h.final_points>0
-  GROUP BY h.member_id,m.nickname,h.final_points,h.final_proofs
+), member_totals AS MATERIALIZED (
+  SELECT member_id,MAX(final_points) AS points,MAX(final_proofs) AS proof_count,
+    MAX(CASE WHEN running_points=final_points AND running_proofs=final_proofs
+      AND (running_points-points!=final_points OR running_proofs-proof_delta!=final_proofs)
+      THEN created_at END) AS reached_at,
+    MAX(created_at) AS last_transaction_at,
+    SUM(CASE WHEN ${INVALID_HISTORY} THEN 1 ELSE 0 END) AS integrity_errors
+  FROM history GROUP BY member_id
 ), ranked AS (
-  SELECT *, ROW_NUMBER() OVER (ORDER BY points DESC,proof_count DESC,reached_at ASC,member_id ASC) AS rank FROM candidates
+  SELECT c.member_id,m.nickname,c.points,c.proof_count,c.reached_at,
+    ROW_NUMBER() OVER (ORDER BY c.points DESC,c.proof_count DESC,c.reached_at ASC,c.member_id ASC) AS rank
+  FROM member_totals c JOIN members m USING(member_id) WHERE m.status='active' AND c.points>0
 )`;
-// Validate ALL scoped history, even zero/negative or suspended participants.
-// Negative prefix proof counts indicate malformed chronological lifecycle data.
-export const INTEGRITY_SQL = `(SELECT COUNT(*) FROM history WHERE running_proofs < 0
-  OR typeof(running_points) != 'integer' OR abs(running_points) > 9007199254740991
-  OR typeof(running_proofs) != 'integer' OR running_proofs > 9007199254740991
-  OR created_at NOT GLOB '????-??-??T??:??:??.???Z')`;

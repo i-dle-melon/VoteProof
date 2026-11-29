@@ -51,11 +51,12 @@ export async function directProofFile(bucket, intent) {
     throw new CaseError(502, "R2_STORAGE_ERROR", "Proof storage is unavailable");
   }
   if (!object) throw new CaseError(400, "UPLOAD_INCOMPLETE", "Uploaded proof is missing");
+  const sha256 = r2VerifiedSha256(object);
   if (
     !validUploadedObject(intent.object_key, object) ||
     object.size !== intent.size ||
     object.httpMetadata?.contentType !== intent.content_type ||
-    r2VerifiedSha256(object) !== intent.expected_sha256 ||
+    sha256 !== intent.expected_sha256 ||
     typeof object.etag !== "string" ||
     !object.etag
   )
@@ -66,7 +67,7 @@ export async function directProofFile(bucket, intent) {
     size: object.size,
     type: intent.content_type,
     etag: object.etag,
-    sha256: r2VerifiedSha256(object),
+    sha256,
   };
 }
 

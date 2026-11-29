@@ -28,6 +28,10 @@ This patch does not authorize installation, Git changes, deployment, R2 cleanup 
 
 ## Cost and verification limits
 
+The indexed approval guard lives in `migrations-exact-classification/0002_indexed_approval_guard.sql`. It only replaces `case_sha_approval_guard` and uses the indexes already installed by the exact-classification extension and base migrations. It preserves the database's atomic duplicate check for old and new Workers, including the same-member and same-Campaign scope, verified direct and legacy proof links, and the existing conflict code. It applies with either version of the pending-policy Trigger.
+
+Before applying it to an existing database, confirm the original guard from `0001_case_sha256.sql` and the consumed-intent and duplicate-job scope indexes are present. Apply the entire file in one atomic D1 batch and read back the guard definition. The Worker lookup improvement can be deployed with either guard version. The migration performs no backfill, adds no indexes, changes no Gates, and does not run automatically with a Worker deploy. The native local benchmark compares a successful approval before and after replacement and verifies that a failed replacement rolls back to the original guard.
+
 Use the attached native local D1 metadata benchmark, not statement counts alone. PUT saves two written rows and one round trip. For a normal member Direct Prepare/PUT/Case flow, the new consumed-intent index entry and immutable decision row offset those two saved writes. Classification adds reads; the exact digest partial index avoids scanning unrelated Direct member history. Older unverified Legacy history may still require a bounded-by-member/Campaign coverage probe and has no fabricated completeness claim.
 
 The full-flow benchmark excludes Batch Authorize and review; it is not a 24-hour production forecast. No added R2 GET/LIST or image buffering is required. Local workerd D1 rollback tests are not real Cloud D1 proof for this new extension. Native production Worker CPU remains UNKNOWN; no local wall time is converted to CPU and no cloud resources are created.

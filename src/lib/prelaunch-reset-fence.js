@@ -9,7 +9,12 @@ const rawStatement=Symbol('reset-original-statement');
 const now=()=>new Date().toISOString();
 export const resetEnabled=env=>env.PRELAUNCH_RESET_FENCE_ENABLED==='true';
 const denied=(code='PRELAUNCH_MAINTENANCE',status=503)=>new CaseError(status,code,'操作暫停或已過期，請重新載入後確認狀態。');
-const control=(db,checkIsolation=false)=>db.prepare(`SELECT c.epoch,c.mode,c.version,c.run_id${checkIsolation?', EXISTS(SELECT 1 FROM sqlite_master WHERE type=\'index\' AND name=\'prelaunch_reset_isolated_r2_blockers\') isolated_schema':''} FROM prelaunch_reset_control c JOIN prelaunch_reset_schema_versions v ON v.version=1 AND v.sql_sha256=? WHERE c.id=1`).bind(RESET_V1_SQL_SHA256).first();
+const verifiedControl=`FROM prelaunch_reset_control c
+ JOIN prelaunch_reset_schema_versions v ON v.version=1 AND v.sql_sha256=? WHERE c.id=1`;
+const control=(db,checkIsolation=false)=>db.prepare(`SELECT c.epoch,c.mode,c.version,c.run_id${checkIsolation?", EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='prelaunch_reset_isolated_r2_blockers') isolated_schema":''} ${verifiedControl}`).bind(RESET_V1_SQL_SHA256).first();
+const proofControl=(db,key)=>db.prepare(`SELECT c.epoch,c.mode,
+ EXISTS(SELECT 1 FROM prelaunch_reset_retired_keys WHERE object_key=?) AS retired ${verifiedControl}`)
+ .bind(key,RESET_V1_SQL_SHA256).first();
 const bucketKeys=key=>Array.isArray(key)?key:[key];
 
 export async function resetControlRoute(request,env,url){
@@ -62,7 +67,8 @@ export async function fencedRequest(env,request,handler){
   throw denied();
  }
  let operation=null,admissionPromise=null,ioPending=0,ioWrites=0,writeBatches=0,uncertain=false,unknownPromise=null;
- const assertOpen=async()=>{const c=await control(db);if(c?.mode!=='open'||c.epoch!==initial.epoch)throw denied('PRELAUNCH_EPOCH_CHANGED',409);};
+ const requireOpen=c=>{if(c?.mode!=='open'||c.epoch!==initial.epoch)throw denied('PRELAUNCH_EPOCH_CHANGED',409);};
+ const assertOpen=async()=>requireOpen(await control(db));
  async function ensureOperation(){
   if(operation)return;
   if(!admissionPromise)admissionPromise=(async()=>{const id=crypto.randomUUID();
@@ -110,12 +116,16 @@ export async function fencedRequest(env,request,handler){
    const previousStage=uploadDiagnostic?.stage;
    if(uploadDiagnostic&&property==='put'){uploadDiagnostic.stage='r2_fence';uploadDiagnostic.putState='not_started';}
    if(uploadDiagnostic&&property==='head')uploadDiagnostic.stage='r2_head_fence';
-   await assertOpen();
+   const combinedProofCheck=typeof args[0]==='string'&&(property==='put'||property==='head'||property==='get');
+   const proofState=combinedProofCheck?await proofControl(db,args[0]):await control(db);
+   requireOpen(proofState);
    const writesR2=property==='put'||property==='delete';
    let scope=null;
    if(property!=='list')for(const key of bucketKeys(args[0])){
     if(typeof key==='string'&&key.startsWith('proofs/')&&(property==='put'||initial.epoch>0)&&!currentProofKey({PRELAUNCH_RESET_FENCE_ENABLED:'true',PRELAUNCH_RESET_CONTEXT:{epoch:initial.epoch}},key))throw denied('PRELAUNCH_PROOF_GENERATION_RETIRED',410);
-    if(await db.prepare('SELECT object_key FROM prelaunch_reset_retired_keys WHERE object_key=?').bind(key).first())throw denied('PRELAUNCH_PROOF_RETIRED',410);
+    const retired=combinedProofCheck?proofState.retired===1:
+     await db.prepare('SELECT object_key FROM prelaunch_reset_retired_keys WHERE object_key=?').bind(key).first();
+    if(retired)throw denied('PRELAUNCH_PROOF_RETIRED',410);
     if(writesR2&&isIsolatedFinalKey(key))scope=scope&&scope!==key?'*':key;
    }
    if(!writesR2){
@@ -142,7 +152,7 @@ export async function fencedRequest(env,request,handler){
   };
  } }):undefined;
  const admitStorage=input=>writeBatch(storageAdmissionStatements(db,input),input);
- const scoped={...env,DB:wrappedDB,...(wrappedBucket?{PROOFS_BUCKET:wrappedBucket}:{}),PRELAUNCH_RESET_CONTEXT:Object.freeze({epoch:initial.epoch,isolatedProofs:initial.epoch>0&&initial.isolated_schema===1,assertOpen,admitStorage,...(uploadDiagnostic?{uploadDiagnostic}:{})})};
+ const scoped={...env,DB:wrappedDB,...(wrappedBucket?{PROOFS_BUCKET:wrappedBucket}:{}),PRELAUNCH_RESET_CONTEXT:Object.freeze({epoch:initial.epoch,isolatedProofs:initial.epoch>0&&initial.isolated_schema===1,admitStorage,...(uploadDiagnostic?{uploadDiagnostic}:{})})};
  let response;
  try{response=await handler(scoped);if((ioWrites||writeBatches)&&response.status>=500)await unknown();const end=await control(db);if(end?.epoch!==initial.epoch){try{await response.body?.cancel();}catch{}throw denied('PRELAUNCH_EPOCH_CHANGED',409);}return response;}
  catch(error){if(ioWrites||writeBatches)await unknown();throw error;}
@@ -167,8 +177,11 @@ export async function requireResetSession(env,session,keys,{singlePut=false}={})
  if(!resetEnabled(env))return;
  const context=env.PRELAUNCH_RESET_CONTEXT;if(!context)throw denied('RESET_CONTEXT_REQUIRED');
  if(keys.some(key=>!currentProofKey(env,key)))throw denied('PRELAUNCH_UPLOAD_RETIRED',409);
- const row=await env.DB.prepare('SELECT epoch,keys_json FROM prelaunch_reset_issuance WHERE session_id=?').bind(session).first();
+ // Read issuance and the verified Fence state in the same D1 snapshot.
+ const row=await env.DB.prepare(`SELECT epoch,keys_json,
+  EXISTS(SELECT 1 ${verifiedControl} AND c.epoch=? AND c.mode='open') AS fence_open
+  FROM prelaunch_reset_issuance WHERE session_id=?`).bind(RESET_V1_SQL_SHA256,context.epoch,session).first();
  const issued=row?JSON.parse(row.keys_json):[];
  if(!row||row.epoch!==context.epoch||(singlePut?keys.length!==1||!issued.includes(keys[0]):row.keys_json!==JSON.stringify([...keys].sort())))throw denied('PRELAUNCH_UPLOAD_RETIRED',409);
- await context.assertOpen();
+ if(row.fence_open!==1)throw denied('PRELAUNCH_EPOCH_CHANGED',409);
 }

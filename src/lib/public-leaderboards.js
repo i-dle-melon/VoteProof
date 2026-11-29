@@ -1,5 +1,5 @@
 import {systemBoards} from './system-leaderboards.js';
-import {liveRankingCte,INTEGRITY_SQL} from './leaderboard-ranking.js';
+import {liveRankingCte} from './leaderboard-ranking.js';
 import {createTierResolver} from './member-tier.js';
 import {AdminError} from './admin-identity.js';
 import {withPointCampaigns} from './point-campaign-attribution.js';
@@ -42,13 +42,13 @@ export async function liveBoardRanking(db,definition,context={tierResolvers:new 
     SELECT member_id,SUM(points) total_points FROM point_transactions
     WHERE member_id IN (SELECT member_id FROM selected) GROUP BY member_id
   )`}
-  SELECT MAX(created_at) generated_at,${INTEGRITY_SQL} integrity_errors,
+  SELECT MAX(last_transaction_at) generated_at,COALESCE(SUM(integrity_errors),0) integrity_errors,
     (SELECT json_group_array(json_object('tier_id',tier_id,'name',name,'icon_key',icon_key,'rank_order',rank_order,'min_points',min_points,'status',status))
       FROM (SELECT tier_id,name,icon_key,rank_order,min_points,status FROM member_tiers ORDER BY rank_order)) tier_json,
     (SELECT json_group_array(json(item)) FROM (
       SELECT json_object('rank',r.rank,'member_id',r.member_id,'nickname',r.nickname,'fan_id',r.fan_id,'points',r.points,'proof_count',r.proof_count,'reached_at',r.reached_at,'total_points',${history?'r.points':'COALESCE(t.total_points,0)'}) item
       FROM selected r ${history?'':'LEFT JOIN tier_totals t ON t.member_id=r.member_id'} ORDER BY r.rank)) rankings_json
-    FROM scoped`).bind(...bindings,definition.top_n).all();
+    FROM member_totals`).bind(...bindings,definition.top_n).all();
   };
   const result=definition.type==='campaign'&&definition.campaign_id ? await withPointCampaigns(rank) : await rank(false);
   const data=result.results[0];

@@ -156,12 +156,16 @@ test("measured member/guest costs separate atomic admission and Reset Fence OFF/
         // two 3-statement batches become one 4-statement batch. Unfenced
         // Prepare still has no issuance/permit, so its cost does not change.
         const prepareSavings=fenced?[2,1]:[0,0]; // SQL statements / D1 trips, not Rows Written.
+        // Each fenced PUT/Complete/Case pairs issuance with the Fence state
+        // and checks the single R2 key and the Fence state together.
+        const fenceReadSavings=fenced?(direct?4:6):0;
         assert.deepEqual(stages.prepare.batches,fenced?[{
           statements:4,kinds:['fence_permit','other','other','fence_exit'],
         }]:[],'Prepare must preserve the single atomic issuance/Intent batch');
         assert.deepEqual(
           [total.statements, total.trips],
-          [previous[0]+admission[0].statements-(fenced?6:2)-prepareSavings[0],previous[1]+admission.length-2-prepareSavings[1]],
+          [previous[0]+admission[0].statements-(fenced?6:2)-prepareSavings[0]-fenceReadSavings,
+            previous[1]+admission.length-2-prepareSavings[1]-fenceReadSavings],
         );
         results.push({
           flow: direct ? "direct" : "legacy-v2",

@@ -8,11 +8,29 @@ test('shared member profile has immutable fan ID and nonblocking duplicate nickn
  await page.goto(scene({},'member'));await ready(page);
  await expect(page.locator('#member-profile-name')).toHaveText('葉子');
  await expect(page.locator('#profile-fan-readonly')).toHaveText('fan_yeh');
+ await expect(page.locator('.member-identity-header #member-id')).toHaveText('fan_yeh');
+ await expect(page.locator('.member-fan-locked')).toBeVisible();
+ await expect(page.locator('#profile-fan-note')).toBeHidden();
  await expect(page.locator('#profile-player')).toBeHidden();
  await expect(page.locator('#profile-nickname-warning')).toContainText('仍可繼續使用');
  await page.locator('#profile-nickname').fill('葉子改名');await page.locator('#profile-save').click();
  await expect(page.locator('#member-profile-name')).toHaveText('葉子改名');
  await expect(page.locator('#profile-nickname-warning')).toBeVisible();
+});
+test('member profile shortcuts stay compact and follow normal member and admin visibility',async({page})=>{
+ const header=page.locator('.member-identity-card');
+ const shortcuts=header.getByRole('navigation',{name:'會員快捷入口'});
+ for(const [width,theme,identity] of [[320,'dark','member'],[390,'light','admin'],[1440,'dark','admin']]){
+  await page.setViewportSize({width,height:900});
+  await page.goto(scene({theme,identity},'member'));await ready(page);
+  await expect(header.locator('#member-id')).not.toBeEmpty();
+  await expect(shortcuts.getByRole('link',{name:/登入與安全/})).toHaveAttribute('href','#security');
+  await expect(shortcuts.getByRole('link',{name:/案件查詢/})).toHaveAttribute('href','#lookup');
+  if(identity==='admin')await expect(shortcuts.getByRole('link',{name:/管理後台/})).toHaveAttribute('href','#admin');
+  else await expect(header.locator('#member-admin-entry')).toBeHidden();
+  expect((await header.boundingBox()).height).toBeLessThan(width>=1000?155:275);
+  expect(await header.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+ }
 });
 test('member profile separates ranking and sign-in from compact security status on small screens',async({page})=>{
  const profile=page.locator('#profile-form');

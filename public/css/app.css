@@ -1361,23 +1361,100 @@ tbody tr:first-child td:first-child {
 .profile-banner > div {
   min-width: 0;
 }
+.member-identity-card {
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+}
+.member-identity-header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: color-mix(in srgb, var(--primary) 7%, var(--card));
+}
+.member-identity-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.member-identity-copy h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
 .member-avatar {
   display: grid;
   place-items: center;
-  flex: 0 0 64px;
-  width: 64px;
-  height: 64px;
-  border-radius: 18px;
-  background: var(--soft);
+  flex: 0 0 44px;
+  height: 44px;
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--line));
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
   color: var(--primary);
-  font-size: 28px;
+  font-size: 1.25rem;
   font-weight: 800;
 }
 .profile-banner h2 {
   margin: 0;
 }
+#member-profile-player {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: .75rem;
+}
+#member-id {
+  color: var(--text);
+  font-weight: 700;
+}
 .member-shortcuts {
-  margin: 0 0 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 6px;
+  padding: 6px;
+}
+.member-shortcut {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  line-height: 1.35;
+}
+.member-shortcut:hover,
+.member-shortcut:focus-visible {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--line));
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+}
+.member-shortcut-icon {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--primary);
+  background: var(--accent-soft);
+}
+.member-shortcut strong,
+.member-shortcut small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.member-shortcut strong {
+  font-size: .875rem;
+}
+.member-shortcut small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: .75rem;
+}
+.member-shortcut-arrow {
+  color: var(--muted);
+  font-size: 1.25rem;
 }
 .admin-tabs {
   display: flex;
@@ -1457,9 +1534,6 @@ tbody tr:first-child td:first-child {
 .admin-filter input {
   scroll-margin-block: 110px 120px;
 }
-#member-profile-player {
-  overflow-wrap: anywhere;
-}
 #view-security .form-actions {
   margin-bottom: 20px;
 }
@@ -1487,11 +1561,6 @@ tbody tr:first-child td:first-child {
   .profile-banner {
     padding: 18px;
     gap: 12px;
-  }
-  .member-avatar {
-    flex-basis: 52px;
-    width: 52px;
-    height: 52px;
   }
   .admin-editor .btn {
     width: 100%;
@@ -2601,6 +2670,92 @@ button.legacy-case-row:hover {
   border-top: 1px solid var(--line);
   padding: 6px 2px 8px;
 }
+.member-profile-editor {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.member-profile-editor h3 {
+  margin: 0 0 8px;
+  font-size: .875rem;
+}
+.member-basic-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 8px;
+}
+#member-content .member-basic-fields .field {
+  min-width: 0;
+  margin: 0;
+}
+.member-basic-fields label {
+  font-size: .75rem;
+  color: var(--muted);
+}
+.member-basic-fields input,
+.member-fan-locked {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.member-fan-locked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  background: var(--soft);
+}
+.member-fan-locked span {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: .75rem;
+}
+#profile-player:not([hidden]) ~ .member-fan-locked,
+#profile-player[hidden] + #profile-fan-note {
+  display: none;
+}
+.member-basic-fields #profile-fan-note {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: .75rem;
+}
+#profile-fan-readonly {
+  flex: 1 1 3ch;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: .875rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.member-profile-editor #profile-nickname-warning {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  font-size: .75rem;
+}
+.member-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  margin-top: 10px;
+}
+.member-profile-actions p {
+  flex: 1 1 9rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+.member-profile-actions #profile-save {
+  border-radius: var(--radius-sm);
+}
 .display-switch {
   width: 44px;
   height: 44px;
@@ -2812,7 +2967,7 @@ button.legacy-case-row:hover {
 .inline-review { grid-column:1/-1;min-width:0;width:100%;border-top:1px solid var(--line);padding-top:20px;overflow-wrap:anywhere; }
 .inline-review .admin-proof-grid img { max-width:100%;height:auto; }
 .inline-review .review-collapse { margin-bottom:16px; }
-#vote-type,#profile-fan-readonly { display:block;font-weight:700;padding:12px 0;overflow-wrap:anywhere; }
+#vote-type { display:block;font-weight:700;padding:12px 0;overflow-wrap:anywhere; }
 #success-query-info { margin-top:20px; }
 #solo-target-wrap select { max-width:100%; }
 @media(max-width:600px) { .case-dialog { padding:16px; } .case-dialog .case-details { grid-template-columns:1fr; } }

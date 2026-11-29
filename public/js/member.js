@@ -93,10 +93,10 @@ export function memberUI({ changed = () => {}, summaryChanged=()=>{}, campaignNa
     $("member-welcome").textContent = member ? `${member.nickname}，歡迎回來。` : "";
     $("member-gate").hidden = Boolean(member); $("member-content").hidden = !member;
     if (member) {
-      $("member-id").textContent = member.player_id??"尚未設定";
+      $("member-id").textContent = member.player_id || "尚未設定";
       $("profile-player").hidden=Boolean(member.player_id);$("profile-player").disabled=Boolean(member.player_id);
       $("profile-fan-readonly").hidden=!member.player_id;$("profile-fan-readonly").textContent=member.player_id??"";
-      $("member-avatar").textContent = [...(member.nickname || "")][0] || "◎"; $("member-profile-name").textContent = member.nickname; $("member-profile-player").textContent = member.player_id ? "粉絲 ID · " + member.player_id : "尚未設定粉絲 ID";
+      $("member-avatar").textContent = [...(member.nickname || "")][0] || "◎"; $("member-profile-name").textContent = member.nickname;
       const newOwner = profileSnapshot?.member_id !== member.member_id;
       if (newOwner) {
         $("member-public-rank").textContent="—";
@@ -115,7 +115,7 @@ export function memberUI({ changed = () => {}, summaryChanged=()=>{}, campaignNa
       recentSequence++; $("recent-cases").replaceChildren(); $("recent-cases-member").hidden = true;
       $("recent-cases-status").textContent = "登入後可查看最近投稿；訪客可使用案件編號與查詢碼查詢。";
       $("member-record-total").textContent = "—";
-      profileSnapshot = null; memberEpoch++; $("member-id").textContent = ""; for (const id of ["member-avatar", "member-profile-name", "member-profile-player"]) $(id).textContent = ""; $("profile-form").reset();
+      profileSnapshot = null; memberEpoch++; for (const id of ["member-avatar", "member-profile-name", "member-id"]) $(id).textContent = ""; $("profile-form").reset();
       $("member-cases").replaceChildren(); $("member-case-fields").replaceChildren();
       $("member-case-detail").hidden = true; $("points-content").hidden = true;
       $("member-points").textContent = "";

@@ -1123,24 +1123,31 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
               ><a class="btn btn-white" href="#submit">免登入投稿</a>
             </div>
             <div id="member-content" hidden>
-              <article class="card profile-banner">
-                <span class="member-avatar" id="member-avatar" aria-hidden="true"></span>
-                <div>
-                  <h2 id="member-profile-name"></h2>
-                  <p id="member-profile-player" class="tiny"></p>
-                </div>
-              </article>
-              <div class="quick-grid member-shortcuts">
-                <a class="card quick" href="#security"
-                  ><span class="step-number" aria-hidden="true">◉</span><strong>登入與安全</strong>
-                  <p>管理登入方式與裝置信任。</p></a
-                ><a class="card quick" href="#lookup"
-                  ><span class="step-number" aria-hidden="true">▣</span><strong>案件查詢</strong>
-                  <p>使用案件編號與查詢碼查詢。</p></a
-                ><a class="card quick" href="#admin" id="member-admin-entry" hidden
-                  ><span class="step-number" aria-hidden="true">⚙</span><strong>管理後台</strong>
-                  <p>審核案件與管理應援活動。</p></a
-                >
+              <div class="card member-identity-card">
+                <header class="member-identity-header">
+                  <span class="member-avatar" id="member-avatar" aria-hidden="true"></span>
+                  <div class="member-identity-copy">
+                    <h2 id="member-profile-name"></h2>
+                    <p id="member-profile-player"><span>粉絲 ID</span><span id="member-id"></span></p>
+                  </div>
+                </header>
+                <nav class="member-shortcuts" aria-label="會員快捷入口">
+                  <a class="member-shortcut" href="#security">
+                    <span class="member-shortcut-icon" aria-hidden="true">◉</span>
+                    <span><strong>登入與安全</strong><small>管理登入與信任裝置</small></span>
+                    <span class="member-shortcut-arrow" aria-hidden="true">›</span>
+                  </a>
+                  <a class="member-shortcut" href="#lookup">
+                    <span class="member-shortcut-icon" aria-hidden="true">▣</span>
+                    <span><strong>案件查詢</strong><small>用案件編號與查詢碼查詢</small></span>
+                    <span class="member-shortcut-arrow" aria-hidden="true">›</span>
+                  </a>
+                  <a class="member-shortcut" href="#admin" id="member-admin-entry" hidden>
+                    <span class="member-shortcut-icon" aria-hidden="true">⚙</span>
+                    <span><strong>管理後台</strong><small>審核案件與管理活動</small></span>
+                    <span class="member-shortcut-arrow" aria-hidden="true">›</span>
+                  </a>
+                </nav>
               </div>
               <div class="grid grid-2">
                 <form class="card form-card" id="profile-form" novalidate>
@@ -1184,19 +1191,29 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
                     </dl>
                     <p class="member-security-note" id="member-auth-status" role="status"></p>
                   </section>
-                  <p class="tiny">粉絲 ID：<span id="member-id"></span></p>
-                  <div class="field">
-                    <label for="profile-nickname">暱稱</label
-                    ><input id="profile-nickname" autocomplete="nickname" maxlength="50" required />
-                  </div>
-                  <p id="profile-nickname-warning" class="notice warn" role="status" hidden></p>
-                  <div class="field">
-                    <label for="profile-player">粉絲 ID</label
-                    ><input id="profile-player" autocomplete="off" maxlength="100" /><p id="profile-fan-readonly" hidden></p><p class="tiny">建立後無法修改</p>
-                    <p class="tiny">留空會保留原粉絲 ID。</p>
-                  </div>
-                  <p id="profile-status" role="status" aria-live="polite"></p>
-                  <button class="btn btn-primary" type="submit" id="profile-save">保存資料</button>
+                  <section class="member-profile-editor">
+                    <h3>基本資料</h3>
+                    <div class="member-basic-fields">
+                      <div class="field">
+                        <label for="profile-nickname">暱稱</label>
+                        <input id="profile-nickname" autocomplete="nickname" maxlength="50" required />
+                      </div>
+                      <div class="field">
+                        <label for="profile-player">粉絲 ID</label>
+                        <input id="profile-player" autocomplete="off" maxlength="100" aria-describedby="profile-fan-note" />
+                        <p id="profile-fan-note">設定後無法修改。</p>
+                        <div class="member-fan-locked">
+                          <p id="profile-fan-readonly" hidden></p>
+                          <span>已鎖定</span>
+                        </div>
+                      </div>
+                    </div>
+                    <p id="profile-nickname-warning" class="notice warn" role="status" hidden></p>
+                    <div class="member-profile-actions">
+                      <p id="profile-status" role="status" aria-live="polite"></p>
+                      <button class="btn btn-primary" type="submit" id="profile-save">保存資料</button>
+                    </div>
+                  </section>
                 </form>
                 <article class="card form-card">
                   <div class="member-points-tabs" id="member-points-tabs" role="tablist" aria-label="會員成果">

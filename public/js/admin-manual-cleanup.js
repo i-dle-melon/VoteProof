@@ -5,12 +5,27 @@ const backupStatuses={confirmed:'已確認',pending:'待備份',processing:'備�
 const statusOptions=labels=>[['','全部'],...Object.entries(labels)];
 const formatSize=size=>size.toLocaleString('zh-TW')+' 位元組';
 export async function renderManualCleanup({container,request,run,isCurrent,loadProof}){
- const selected=new Map(),filters=el('form','','admin-filter manual-cleanup-filter'),list=el('section','','admin-compact-list'),status=el('p','','notice info'),count=el('p'),progress=el('p');status.setAttribute('role','status');
- container.append(el('h2','R2 手動清理'),el('p','重複投稿、未通過及已撤銷的圖片可直接選取，無需備份、下載或等待 7 天。已完成案件須有與原圖相符的 Drive 備份或已確認下載紀錄，通常須結案滿 7 天。台灣時間 2026 年 11 月 25 日前的投稿圖片免等 7 天，可使用既有 Drive 備份確認紀錄。較新的圖片使用 Drive 備份時須即時驗證，若已確認下載則可勾選提早清理。','tiny'));
- const control=(name,title,type,choices)=>{const l=el('label',title),n=el(type==='select'?'select':'input');n.name=name;n.setAttribute('aria-label',title);if(type==='select')for(const[v,t]of choices)n.append(new Option(t,v));else n.type=type;l.append(n);filters.append(l);return n;};
+ const selected=new Map(),filters=el('form','','admin-filter manual-cleanup-filter'),list=el('section','','admin-compact-list manual-cleanup-list');
+ const status=el('p','','notice info manual-cleanup-status'),count=el('p','','manual-cleanup-count'),progress=el('p','','manual-cleanup-progress');
+ status.setAttribute('role','status');
+ count.setAttribute('aria-live','polite');
+ const header=el('div','','manual-cleanup-heading'),rules=el('details','','manual-cleanup-rules');
+ const conditions=el('ul');
+ conditions.append(
+  el('li','重複投稿、未通過及已撤銷的圖片可直接選取，無需備份、下載或等待 7 天。'),
+  el('li','已完成案件須有與原圖相符的 Drive 備份或已確認下載紀錄，通常須結案滿 7 天。'),
+  el('li','台灣時間 2026 年 11 月 25 日前的投稿圖片免等 7 天，可使用既有 Drive 備份確認紀錄。'),
+  el('li','較新的圖片使用 Drive 備份時須即時驗證，若已確認下載則可勾選提早清理。'),
+ );
+ rules.append(el('summary','查看清理規則'),conditions);
+ header.append(el('h2','R2 手動清理'),rules);
+ container.append(header);
+ const control=(name,title,type,choices)=>{const l=el('label',title,'manual-cleanup-field'),n=el(type==='select'?'select':'input');n.name=name;n.setAttribute('aria-label',title);if(type==='select')for(const[v,t]of choices)n.append(new Option(t,v));else n.type=type;l.append(n);filters.append(l);return n;};
  const campaign=control('campaign_id','活動','text'),choices=el('datalist');choices.id='manual-cleanup-campaigns';campaign.setAttribute('list',choices.id);filters.append(choices);
  void request('campaigns?limit=50').then(d=>{if(isCurrent())for(const c of d.campaigns??[]){const option=new Option(c.name,c.campaign_id);choices.append(option);}}).catch(()=>{});
- control('from','投稿開始日期（台灣）','date');control('to','投稿結束日期（台灣）','date');
+ campaign.parentElement.classList.add('manual-cleanup-campaign');
+ campaign.placeholder='全部活動';
+ control('from','投稿起日（台灣）','date');control('to','投稿迄日（台灣）','date');
  control('status','案件狀態','select',statusOptions(caseStatuses));
  control('backup','Drive 備份狀態','select',statusOptions(backupStatuses));
  control('eligible','清理資格','select',[['','全部'],['yes','可進入清理驗證'],['no','不可清理']]);
@@ -50,12 +65,25 @@ export async function renderManualCleanup({container,request,run,isCurrent,loadP
    if(active(n))status.textContent=e.code==='PROOF_ARCHIVED_IN_DRIVE'?'圖片已從網站清理，無法預覽。':e.message??'圖片暫時無法預覽';
   }
  }
- const checkboxes=new Map(),actions=el('div','','manual-cleanup-actions'),stop=button('停止後續圖片',()=>{stopRequested=true;});stop.dataset.reviewStop='';stop.hidden=true;
+ const checkboxes=new Map(),selection=el('section','','manual-cleanup-selection'),actions=el('div','','manual-cleanup-actions');
+ const riskActions=el('div','','manual-cleanup-actions manual-cleanup-confirm-actions'),stop=button('停止後續圖片',()=>{stopRequested=true;});stop.dataset.reviewStop='';stop.hidden=true;
  const earlyExport=el('input'),earlyLabel=el('label','未滿 7 天也可清理（僅限已確認下載）','manual-cleanup-early');
  earlyExport.type='checkbox';earlyLabel.prepend(earlyExport);
  const execute=button('確認清理已選圖片',()=>void clean(),'btn btn-review-reject'),more=button('載入更多',()=>void page(false));
  const active=n=>isCurrent()&&n===epoch;
- function markFile(row,text){selected.delete(row.file_id);const b=checkboxes.get(row.file_id);if(b){b.disabled=true;b.dataset.eligible='false';b.dataset.reviewCommitted='true';const card=b.closest('article');card.lastElementChild.textContent=text;for(const button of card.querySelectorAll('button')){button.disabled=true;button.dataset.reviewCommitted='true';}}}
+ function markFile(row,text){
+  selected.delete(row.file_id);
+  const box=checkboxes.get(row.file_id);
+  if(!box)return;
+  box.disabled=true;
+  box.dataset.eligible='false';
+  box.dataset.reviewCommitted='true';
+  const card=box.closest('article');
+  card.dataset.cleanupEligible='false';
+  card.querySelector('.manual-cleanup-eligibility').textContent='待核對';
+  card.querySelector('.manual-cleanup-reason').textContent=text;
+  for(const control of card.querySelectorAll('button')){control.disabled=true;control.dataset.reviewCommitted='true';}
+ }
  function markDeleted(row){
   selected.delete(row.file_id);
   checkboxes.get(row.file_id)?.closest('article')?.remove();
@@ -74,12 +102,29 @@ export async function renderManualCleanup({container,request,run,isCurrent,loadP
   try{const d=await request('storage/manual?'+p);if(!active(n))return;cutoff=d.cutoff;cursor=d.next_cursor;enabled=d.enabled===true;
    for(const row of d.items){
     if(row.cleanup_state==='cold')continue;
-    const c=el('article','','member-case admin-compact-card'),label=el('label',row.case_id),box=el('input');box.type='checkbox';box.disabled=!row.eligible;box.dataset.eligible=String(row.eligible);box.setAttribute('aria-label','選取圖片 '+row.file_id);label.prepend(box);box.addEventListener('change',()=>{if(all){if(box.checked)all.excluded.delete(row.file_id);else all.excluded.set(row.file_id,row);}else if(box.checked)selected.set(row.file_id,row);else selected.delete(row.file_id);sync();});checkboxes.set(row.file_id,box);
-    c.append(label,el('p',(Object.hasOwn(caseStatuses,row.status)?caseStatuses[row.status]:'狀態不明')+' · '+formatSize(row.size)));
-    if(loadProof&&row.cleanup_state!=='deleting')c.append(button('預覽圖片',event=>void showProof(row,event.currentTarget)));
-    c.append(el('p',row.reason));list.append(c);
+    const card=el('article','','member-case admin-compact-card manual-cleanup-card');
+    card.dataset.cleanupEligible=String(row.eligible);
+    const label=el('label','','manual-cleanup-choice'),box=el('input');
+    const metadata=el('span','','manual-cleanup-file');
+    metadata.append(
+     el('strong',row.case_id),
+     el('span',(Object.hasOwn(caseStatuses,row.status)?caseStatuses[row.status]:'狀態不明')+' · '+formatSize(row.size),'tiny'),
+    );
+    box.type='checkbox';box.disabled=!row.eligible;box.dataset.eligible=String(row.eligible);box.setAttribute('aria-label','選取圖片 '+row.file_id);
+    label.append(box,metadata);
+    box.addEventListener('change',()=>{if(all){if(box.checked)all.excluded.delete(row.file_id);else all.excluded.set(row.file_id,row);}else if(box.checked)selected.set(row.file_id,row);else selected.delete(row.file_id);sync();});
+    checkboxes.set(row.file_id,box);
+    const cardActions=el('div','','manual-cleanup-card-actions');
+    cardActions.append(el('span',row.eligible?'符合資格':row.cleanup_state==='deleting'?'待核對':'不可清理','manual-cleanup-eligibility'));
+    if(loadProof&&row.cleanup_state!=='deleting')cardActions.append(button('預覽圖片',event=>void showProof(row,event.currentTarget)));
+    card.append(label,cardActions,el('p',row.reason,'manual-cleanup-reason'));
+    list.append(card);
    }
-   more.hidden=!cursor;status.className='notice info';status.textContent=!enabled?'手動清理尚未啟用，目前只提供唯讀候選清單。':!cursor&&!list.childElementCount?'沒有符合篩選的圖片。':'候選清單為唯讀；實際清理前重新檢查全部安全條件。';sync();
+   more.hidden=!cursor;
+   status.classList.toggle('warn',!enabled);
+   status.classList.toggle('info',enabled);
+   status.textContent=!enabled?'手動清理尚未啟用，目前只提供唯讀候選清單。':!cursor&&!list.childElementCount?'沒有符合篩選的圖片。':'候選清單為唯讀；實際清理前重新檢查全部安全條件。';
+   sync();
   }catch(e){if(active(n))status.textContent=e.code??e.message??'無法載入。';}
  }
  async function select(first20){
@@ -153,8 +198,11 @@ export async function renderManualCleanup({container,request,run,isCurrent,loadP
    }
   });
  }
- actions.append(button('選取全部可清理圖片',()=>void select(false)),button('選取前20張可清理圖片',()=>void select(true)),button('清除目前選取',()=>{if(!working){selected.clear();all=null;sync();}}),earlyLabel,execute,stop);
+ actions.append(button('選取全部可清理圖片',()=>void select(false)),button('選取前20張可清理圖片',()=>void select(true)),button('清除目前選取',()=>{if(!working){selected.clear();all=null;sync();}}));
+ riskActions.append(earlyLabel,execute,stop);
+ selection.setAttribute('aria-label','清理圖片選取');
+ selection.append(count,actions,riskActions);
  earlyExport.addEventListener('change',()=>void page(true));
- filters.addEventListener('submit',e=>{e.preventDefault();if(!working)void page(true);});container.append(filters,actions,count,status,progress,list,more);await page(true);
+ filters.addEventListener('submit',e=>{e.preventDefault();if(!working)void page(true);});container.append(filters,status,selection,progress,list,more);await page(true);
  return()=>{epoch++;closePreview();confirmation?.close();};
 }

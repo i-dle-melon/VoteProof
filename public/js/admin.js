@@ -65,7 +65,7 @@ export function adminUI(session) {
   let campaignWatches=[];
   let adminInsightsStop=null;
   function collapseReview(){if(!expanded)return;expanded.panel.remove();for(const b of expanded.card.querySelectorAll("[aria-controls]"))b.setAttribute("aria-expanded","false");clearImages();expanded=null;}
-  const previewTabs = new Map([['activity-stamps','activityStamps'],['overview','overview'],['campaigns','campaigns'],['leaderboards','leaderboards'],['member-list','members'],['system','backups'],['exports','exports'],['audit','audit']]);
+  const previewTabs = new Map([['activity-stamps','activityStamps'],['overview','overview'],['campaigns','campaigns'],['leaderboards','leaderboards'],['member-list','members'],['system','backups'],['exports','exports'],['audit','audit'],['cleanup','manualCleanup']]);
   const previewTab = PREVIEW ? previewTabs.get(new URLSearchParams(location.search).get('preview_admin')) : null;
   let visible = false, tab = previewTab ?? 'cases', sequence = 0, busy = false, controller = new AbortController(), urls = [], confirmedRole = null;
   function clearImages() { for (const url of urls) URL.revokeObjectURL(url); urls = []; }

@@ -266,6 +266,16 @@ test('isolated Preview mocks reject and keeps manual cleanup read-only without A
  const realApi=[],errors=[];page.on('request',r=>{const u=new URL(r.url());if(u.pathname.includes('/api/'))realApi.push(u.origin+u.pathname);});page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept(d.type()==='prompt'?'Preview reason':undefined));
  await page.goto('http://127.0.0.1:4174/VoteProof/?preview_identity=admin#admin');await expect(page.locator('html')).toHaveAttribute('data-preview-ready','true');await page.locator('#admin-tabs').getByRole('button',{name:'案件審核',exact:true}).click();await page.locator('[data-review-select]').first().check();await page.locator('#admin-batch-reject').click();await expect(page.locator('.batch-review-results')).toContainText('成功 1');
  await selectAdminTab(page,'R2 手動清理');await expect(page.locator('#admin-panel')).toContainText('目前只提供唯讀候選清單');
+ await page.setViewportSize({width:320,height:740});
+ const panel=page.locator('#admin-panel');
+ const first=panel.locator('.manual-cleanup-card').first();
+ await expect(first.locator('.manual-cleanup-eligibility')).toHaveText('符合資格');
+ await expect(panel.locator('[data-cleanup-eligible="false"] .manual-cleanup-eligibility').first()).toHaveText('不可清理');
+ expect((await first.getByRole('checkbox').boundingBox()).width).toBeLessThanOrEqual(20);
+ expect(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+ await panel.getByText('查看清理規則',{exact:true}).click();
+ await expect(panel.getByText(/台灣時間 2026 年 11 月 25 日前/)).toBeVisible();
+ await panel.getByText('查看清理規則',{exact:true}).click();
  await page.getByRole('button',{name:'選取全部可清理圖片',exact:true}).click();
  await expect(page.locator('#admin-panel')).toContainText('已選 3 張');
  await page.getByRole('combobox',{name:'案件狀態',exact:true}).selectOption('revoked');

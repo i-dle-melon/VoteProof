@@ -8,7 +8,11 @@ const reply=(route,data)=>route.fulfill({json:{ok:true,data}});
 test('pending jobs and collapsed missing/history stay distinct, including zero and direct pagination',async({page})=>{
  const state=await adminFixture(page);state.backups=Array.from({length:43},(_,i)=>({file_id:randomUUID(),case_id:state.caseId,status:'pending',created_at:1790000000+i,attempts:0}));
  await ready(page);await tab(page,'Google Drive 備份');
- await expect(page.locator('#admin-panel')).toContainText('未建立備份工作：0 · 已排入等待執行：43');
+ const metrics=page.locator('#admin-panel .admin-backup-metrics');
+ for(const [label,count] of [['未建立備份工作','0'],['已排入等待執行','43']]){
+  const metric=metrics.locator('div').filter({has:page.getByText(label,{exact:true})});
+  await expect(metric.locator('dd')).toHaveText(count);
+ }
  const missing=page.locator('details').filter({has:page.locator('summary',{hasText:'尚未排入備份：0'})});
  await expect(missing).not.toHaveAttribute('open');await missing.locator('summary').first().click();
  await expect(missing.getByText('排入／重試操作歷史（不代表目前待執行）')).toBeVisible();

@@ -108,6 +108,7 @@ test('isolated Preview supports selected detailed review with no real API transp
  await page.getByRole('button',{name:'詳細審核',exact:true}).click();await expect(boxes(page).first()).toBeVisible();await boxes(page).first().check();await approve(page).click();await expect(page.locator('.batch-review-results')).toContainText('成功 1');expect(requests.some(u=>u.includes('/api/'))).toBe(false);
 });
 test('Pages selects approved submissions across all pages within the inclusive Taiwan minute range', async ({page}) => {
+  await page.clock.setFixedTime(new Date('2026-10-13T18:30:00Z'));
   const externalApi = [];
   page.on('request', r => { if (r.url().includes('/api/')) externalApi.push(r.url()); });
   await page.goto('http://127.0.0.1:4174/VoteProof/?preview_identity=admin&preview_review=range#admin');
@@ -117,6 +118,8 @@ test('Pages selects approved submissions across all pages within the inclusive T
   const end = form.getByLabel('投稿結束時間（台灣，含該分鐘）');
   const filter = form.getByRole('button',{name:'篩選',exact:true});
   const selectRange = page.getByRole('button',{name:'篩選範圍內全部可結案案件'});
+  await expect(start).toHaveValue('2026-10-13T23:00');
+  await expect(end).toHaveValue('2026-10-14T23:00');
   await form.getByLabel('案件狀態').selectOption('approved');
   await start.fill('2026-10-14T12:02');
   await end.fill('2026-10-14T12:23');

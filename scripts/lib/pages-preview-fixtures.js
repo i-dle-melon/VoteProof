@@ -3,6 +3,7 @@ import { PREVIEW } from "./preview.js";
 import { previewState as state } from "./pages-preview-state.js";
 import { exportFixture } from './preview-exports.js';
 import {contentFixture,savePreviewContent} from './preview-content.js';
+import { imageExportDefaultRange } from './admin-export.js';
 import {createStampPreview} from './preview-stamps.js';
 const isStaff=['admin','super_admin','reviewer'].includes(state.identity),isManager=['admin','super_admin'].includes(state.identity);
 const staffMembers=[{nickname:'展示主管理員',fan_id:'preview_owner',role:'super_admin',status:'active'}];
@@ -183,9 +184,11 @@ export const cases = ["pending", "approved", "rejected", "pending", "completed"]
 export const adminCases=[...cases,{...cases[0],case_id:"VP-PREVIEW-006",nickname:"匿名投稿",player_id:"匿名投稿",source:"guest",files:[{file_id:"PREVIEW-IMAGE-6",content_type:"image/png",size:4096}]},{...cases[0],case_id:"VP-PREVIEW-007",nickname:"展示其他粉絲",player_id:"preview_other_fan",review_stage:"detailed",review_risk_reason:"manual_flag",status_reason:"展示人工疑慮（假資料）",files:[{file_id:"PREVIEW-IMAGE-7",content_type:"image/png",size:4096}]}];
 // An opt-in multi-page case set for trying time-range completion in Pages.
 if (new URLSearchParams(globalThis.location?.search).get('preview_review') === 'range') {
+  const today = imageExportDefaultRange().to.slice(0, 10);
+  const noon = Date.parse(today + 'T12:00:00+08:00');
   for (let i = 0; i < 26; i++) {
     adminCases.push({...cases[1], case_id:'VP-PREVIEW-'+(101+i),
-      created_at:new Date(Date.UTC(2026,9,14,4,i)).toISOString()});
+      created_at:new Date(noon + i * 60_000).toISOString()});
   }
 }
 export const previewCampaigns=[campaign,{...campaign,campaign_id:"PREVIEW-GROUP",name:"展示團體活動・假資料",category:"團體",solo_target:null}];

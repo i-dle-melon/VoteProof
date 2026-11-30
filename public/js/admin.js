@@ -5,7 +5,7 @@ import { PublicError } from "./api.js";
 import { renderTierArtwork } from "./tier-artwork.js";
 import { backupText, backupLink, missingBackupDialog, drivePresenceLabel } from "./admin-backup.js";
 import { renderDuplicateEvidence } from './admin-duplicate.js';
-import { renderImageExports } from './admin-export.js';
+import { imageExportDefaultRange, renderImageExports } from './admin-export.js';
 import { memberContactUI } from './admin-member-contact.js';
 import { renderMemberOverview } from './admin-members-overview.js';
 import { renderHealthMonitor } from './admin-health-monitor.js';
@@ -193,15 +193,16 @@ export function adminUI(session) {
     const campaign = field(filters, "filter-campaign", copy("admin-copy-035"), "text", caseFilterState.campaign, { maxLength: 100 });
     const vote = field(filters, "filter-vote", copy("admin-copy-036"), "select", caseFilterState.vote, { choices: [["", copy("admin-copy-034")], ["Solo", "Solo"], ["團體", "團體"]] });
     const listReview = reviewMode !== "album";
-    const from = listReview && field(filters,"filter-from","投稿開始時間（台灣）","datetime-local",caseFilterState.from);
-    const to = listReview && field(filters,"filter-to","投稿結束時間（台灣，含該分鐘）","datetime-local",caseFilterState.to);
+    const defaultRange = listReview ? imageExportDefaultRange() : null;
+    const from = listReview && field(filters,"filter-from","投稿開始時間（台灣）","datetime-local",caseFilterState.from ?? defaultRange.from);
+    const to = listReview && field(filters,"filter-to","投稿結束時間（台灣，含該分鐘）","datetime-local",caseFilterState.to ?? defaultRange.to);
     filters.dataset.reviewFilters = "";
     function applyTimes() {
       params.delete("created_from"); params.delete("created_to");
       if (from.value) params.set("created_from", utcFromTaipei(from.value));
       if (to.value) params.set("created_to", new Date(Date.parse(utcFromTaipei(to.value)) + 60000).toISOString());
     }
-    if (listReview) applyTimes();
+    if (listReview && caseFilterState.from !== undefined) applyTimes();
     const search=field(filters,"filter-search","搜尋已載入案件 / 暱稱 / 粉絲 ID","search",caseFilterState.search,{maxLength:100});
     params.delete("status");if(status.value)params.set("status",status.value);if(campaign.value)params.set("campaign_id",campaign.value);if(vote.value)params.set("vote_type",vote.value);
     const matches=row=>[row.case_id,row.nickname,row.player_id].filter(Boolean).join(" ").toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase());
@@ -425,7 +426,7 @@ export function adminUI(session) {
       }
       params.delete("status"); params.delete("campaign_id"); params.delete("vote_type");
       if (status.value) params.set("status", status.value); if (campaign.value.trim()) params.set("campaign_id", campaign.value.trim()); if (vote.value) params.set("vote_type", vote.value);
-      caseFilterState={status:status.value,campaign:campaign.value.trim(),vote:vote.value,search:search.value,from:from.value||'',to:to.value||''};syncTabs();
+      caseFilterState={status:status.value,campaign:campaign.value.trim(),vote:vote.value,search:search.value,from:listReview?from.value:caseFilterState.from,to:listReview?to.value:caseFilterState.to};syncTabs();
       void run(loadFiltered);
     }); await loadFiltered();
   }

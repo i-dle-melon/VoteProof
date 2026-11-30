@@ -1,4 +1,5 @@
 import { previewState, previewControlChange } from "./pages-preview-state.js";
+import { mountReviewEditor } from "./preview-review-editor.js";
 export function previewAllowed(marker, hostname, protocol = "https:") {
   return (
     marker === "isolated" &&
@@ -100,4 +101,5 @@ export function setupPreview() {
     subtree: true,
   });
   disable();
+  if (["admin", "super_admin", "reviewer"].includes(previewState.identity)) mountReviewEditor();
 }

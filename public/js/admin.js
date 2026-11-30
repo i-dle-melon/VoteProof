@@ -369,6 +369,9 @@ export function adminUI(session) {
     const selectionBar=node('div','','review-selection-bar');
     selectionBar.setAttribute('role','group');
     selectionBar.setAttribute('aria-label','案件選取');
+    selectLoaded.dataset.reviewControl = 'loaded';
+    pickLoaded.dataset.reviewControl = 'first20';
+    rangePick.dataset.reviewControl = 'range';
     selectionBar.append(batchCount,approveAll,selectLoaded,pickLoaded,rangePick);
     batchBox.append(selectionBar,reviewButtons,manualOptions,progress,progressText,stop,node("p","選取不會審核；確認操作後才送出，每批最多4件。成功不重送，版本衝突需重新載入。","tiny"),batchStatus);$("admin-panel").append(batchBox);renderReviewReport(batchStatus);
     const render = row => {

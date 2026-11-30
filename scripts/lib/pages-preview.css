@@ -67,3 +67,61 @@
     margin-left: 0;
   }
 }
+/* Preview-only editor for the review toolbar. */
+.preview-review-editor {
+  grid-column: 1 / -1;
+  justify-self: end;
+  box-sizing: border-box;
+  width: min(100%, 640px);
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+.preview-review-editor header, .preview-review-editor-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+}
+.preview-review-editor h3 { margin: 0; font-size: 1rem; }
+.preview-review-editor p { margin: 8px 0 0; }
+.preview-review-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 10px;
+}
+.preview-review-fields > label { min-width: 0; font-size: .82rem; }
+.preview-review-fields > label:nth-child(-n+2) { grid-column: span 2; }
+.preview-review-fields :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin-top: 2px;
+}
+.preview-review-fields input[type="color"] { padding: 4px; }
+.preview-review-editor-actions { justify-content: end; }
+.preview-review-editing .review-selection-bar button { cursor: pointer; }
+.preview-review-editing .review-selection-bar [data-preview-edit-selected] {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (max-width: 560px) {
+  .preview-review-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .preview-review-editor-actions { justify-content: start; }
+}
+.preview-review-toggle { margin-block: 8px; }
+.preview-review-editor details {
+  border-top: 1px solid var(--line);
+  padding-block: 8px;
+}
+.preview-review-editor summary { font-weight: 700; cursor: pointer; }
+.preview-review-move { grid-column: span 2; align-self: end; display: flex; gap: 6px; }
+.preview-review-fields > label:nth-child(-n+2) { grid-column: auto; }
+.preview-review-editor header + p + .preview-review-fields > label { grid-column: span 2; }
+.review-selection-bar[data-preview-custom-alignment] > p { margin-right: 0; }
+.review-selection-bar [data-preview-fixed-width] { overflow: hidden; text-overflow: ellipsis; }

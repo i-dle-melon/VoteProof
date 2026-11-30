@@ -406,12 +406,23 @@ test('Pages editor long press swaps buttons and one undo restores a slider drag'
     await page.mouse.down();
   }
   await expect(source).toHaveAttribute('data-visual-dragging','');
-  if (touch) await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:second[0],y:second[1]}]});
-  else await page.mouse.move(...second, {steps:5});
+  const moveTo = async ([x,y]) => {
+    if (touch) await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y}]});
+    else await page.mouse.move(x,y,{steps:5});
+  };
+  const targetPrecedes = () => target.evaluate(el => el.nextElementSibling?.textContent.includes('相簿快速初審'));
+  await moveTo(second);
+  await expect(target).toHaveAttribute('data-visual-drop','');
+  expect(await targetPrecedes()).toBe(true);
+  // Wait with the pointer held until the target visibly occupies the old source slot.
+  await expect.poll(async () => (await center(target))[0]).toBeLessThan((first[0] + second[0]) / 2);
+  await moveTo(first);
+  await expect(target).not.toHaveAttribute('data-visual-drop','');
+  expect(await targetPrecedes()).toBe(false);
+  await moveTo(second);
   await expect(target).toHaveAttribute('data-visual-drop','');
   if (touch) await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   else await page.mouse.up();
-  const targetPrecedes = () => target.evaluate(el => el.nextElementSibling?.textContent.includes('相簿快速初審'));
   expect(await targetPrecedes()).toBe(true);
   await page.keyboard.press('Control+z');
   expect(await targetPrecedes()).toBe(false);

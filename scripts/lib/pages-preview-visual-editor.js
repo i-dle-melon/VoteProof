@@ -219,7 +219,7 @@ export function mountVisualEditor() {
       }
     }
     for (const [key, order] of Object.entries(draft.orders)) {
-      applyOrder(order.current);
+      if (key !== press?.parentKey) applyOrder(order.current);
       previousOrders.set(key, order.initial);
     }
   }
@@ -297,9 +297,9 @@ export function mountVisualEditor() {
     return draft.edits[key] ??= { style:{}, text:{} };
   }
 
-  function swap(element) {
+  function swap(element, originalOrder) {
     if (!element || element === chosen || element.parentElement !== chosen.parentElement) return;
-    const peers = siblings().map(keyOf);
+    const peers = originalOrder ? [...originalOrder] : siblings().map(keyOf);
     const key = keyOf(chosen.parentElement);
     const from = peers.indexOf(keyOf(chosen)), to = peers.indexOf(keyOf(element));
     const initial = draft.orders[key]?.initial ?? [...peers];
@@ -308,6 +308,7 @@ export function mountVisualEditor() {
   }
 
   function setPicking(enabled) {
+    if (!enabled) clearPress();
     picking = enabled;
     pick.setAttribute('aria-pressed', String(enabled));
     control('interact').setAttribute('aria-pressed', String(!enabled));
@@ -416,18 +417,47 @@ export function mountVisualEditor() {
     if (editable(hovered)) hovered.setAttribute('data-visual-hover', '');
   });
   let press, dropTarget, swallowClick = false;
+  const placementAnimations = new WeakMap();
+  function previewSwap(target) {
+    if (target === dropTarget) return;
+    const {element, peers, order} = press;
+    const previous = peers.map(peer => peer.getBoundingClientRect());
+    for (const peer of peers) placementAnimations.get(peer)?.cancel();
+    dropTarget?.removeAttribute('data-visual-drop');
+    dropTarget = target;
+    const next = [...order];
+    if (target) {
+      const from = peers.indexOf(element), to = peers.indexOf(target);
+      [next[from], next[to]] = [next[to], next[from]];
+      target.setAttribute('data-visual-drop', '');
+    }
+    applyOrder(next);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const positions = peers.map(peer => peer.getBoundingClientRect());
+    peers.forEach((peer, index) => {
+      const x = previous[index].left - positions[index].left;
+      const y = previous[index].top - positions[index].top;
+      if (x || y) placementAnimations.set(peer, peer.animate(
+        [{translate:x + 'px ' + y + 'px'}, {translate:'0px 0px'}],
+        {duration:200, easing:'ease-out'}
+      ));
+    });
+  }
   function clearPress() {
     if (!press) return;
     clearTimeout(press.timer);
+    if (dropTarget) previewSwap(null);
     press.element.removeAttribute('data-visual-dragging');
-    dropTarget?.removeAttribute('data-visual-drop');
-    dropTarget = null;
     press = null;
   }
   function dropAt(event) {
-    const target = targetOf(document.elementFromPoint(event.clientX, event.clientY));
-    return editable(target) && target.matches('button, a') && target !== press.element &&
-      target.parentElement === press.element.parentElement ? target : null;
+    const {parent, element, slots} = press;
+    if (!element.isConnected || !parent.contains(document.elementFromPoint(event.clientX, event.clientY))) return null;
+    const rect = parent.getBoundingClientRect();
+    const x = event.clientX - rect.left + parent.scrollLeft, y = event.clientY - rect.top + parent.scrollTop;
+    // Hit-test the original slots so buttons moving under a stationary finger cannot swap back.
+    return slots.find(slot => x >= slot.left && x < slot.right && y >= slot.top && y < slot.bottom &&
+      slot.peer.parentElement === parent)?.peer ?? null;
   }
   document.addEventListener('pointerdown', event => {
     if (!event.isPrimary) return;
@@ -439,6 +469,18 @@ export function mountVisualEditor() {
     if (!element.matches('button, a')) return;
     press = {element, id:event.pointerId, x:event.clientX, y:event.clientY, active:false};
     press.timer = setTimeout(() => {
+      if (!element.isConnected || !picking) return clearPress();
+      const parent = element.parentElement, rect = parent.getBoundingClientRect();
+      const peers = [...parent.children].filter(editable);
+      press.parent = parent;
+      press.peers = peers;
+      press.order = peers.map(keyOf);
+      press.parentKey = keyOf(parent);
+      press.slots = peers.filter(peer => peer !== element && peer.matches('button, a')).map(peer => {
+        const box = peer.getBoundingClientRect();
+        return {peer, left:box.left - rect.left + parent.scrollLeft, right:box.right - rect.left + parent.scrollLeft,
+          top:box.top - rect.top + parent.scrollTop, bottom:box.bottom - rect.top + parent.scrollTop};
+      });
       press.active = true;
       element.setAttribute('data-visual-dragging', '');
     }, 420);
@@ -449,21 +491,27 @@ export function mountVisualEditor() {
       if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) clearPress();
       return;
     }
-    dropTarget?.removeAttribute('data-visual-drop');
-    dropTarget = dropAt(event);
-    dropTarget?.setAttribute('data-visual-drop', '');
+    previewSwap(dropAt(event));
   }, true);
   document.addEventListener('pointerup', event => {
     if (!press || event.pointerId !== press.id) return;
     if (press.active && picking && press.element.isConnected) {
       const other = dropAt(event);
-      select(press.element);
-      if (other) swap(other);
+      previewSwap(other);
+      const {element, order} = press;
+      // Commit the already-visible swap as a single undo step.
+      dropTarget?.removeAttribute('data-visual-drop');
+      dropTarget = null;
+      clearPress();
+      select(element);
+      if (other) swap(other, order);
       swallowClick = true;
     }
     clearPress();
   }, true);
-  document.addEventListener('pointercancel', clearPress, true);
+  document.addEventListener('pointercancel', event => {
+    if (press?.id === event.pointerId) clearPress();
+  }, true);
   window.addEventListener('blur', clearPress);
   for (const name of ['contextmenu','dragstart']) document.addEventListener(name, event => {
     if (picking && editable(pointTarget(event)) && pointTarget(event).matches('button, a')) event.preventDefault();

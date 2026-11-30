@@ -47,7 +47,7 @@ const management = actor => ["admin", "super_admin"].includes(actor?.role);
 const tabs = { overview: "工作總覽", announcements:'彈窗公告', members:'會員管理', cases: copy("admin-copy-017"), exports: '圖片批次匯出', campaigns: copy("admin-copy-018"), leaderboards: copy("admin-copy-019"), submissions: '投稿開關', system: '系統', staff:'管理員管理' };
 const systemTabs = [['backups','Google Drive 備份'],['manualCleanup','R2 手動清理'],['healthMonitor','系統健康監控'],['audit',copy("admin-copy-022")]];
 const memberTabsList = [['members','會員列表'], ['activityStamps','活動集章'], ['tiers','會員等級'], ['blocks','會員封鎖']];
-const compactTabs = new Set(['overview','campaigns','leaderboards','members',...systemTabs.map(([key])=>key)]);
+const compactTabs = new Set(['overview','campaigns','leaderboards','members','exports',...systemTabs.map(([key])=>key)]);
 const canUseTab=(actor,key)=>key==='staff'?actor?.role==='super_admin':['cases','overview','exports'].includes(key)||management(actor);
 
 export function adminUI(session) {
@@ -65,7 +65,7 @@ export function adminUI(session) {
   let campaignWatches=[];
   let adminInsightsStop=null;
   function collapseReview(){if(!expanded)return;expanded.panel.remove();for(const b of expanded.card.querySelectorAll("[aria-controls]"))b.setAttribute("aria-expanded","false");clearImages();expanded=null;}
-  const previewTabs = new Map([['activity-stamps','activityStamps'],['overview','overview'],['campaigns','campaigns'],['leaderboards','leaderboards'],['member-list','members'],['system','backups']]);
+  const previewTabs = new Map([['activity-stamps','activityStamps'],['overview','overview'],['campaigns','campaigns'],['leaderboards','leaderboards'],['member-list','members'],['system','backups'],['exports','exports'],['audit','audit']]);
   const previewTab = PREVIEW ? previewTabs.get(new URLSearchParams(location.search).get('preview_admin')) : null;
   let visible = false, tab = previewTab ?? 'cases', sequence = 0, busy = false, controller = new AbortController(), urls = [], confirmedRole = null;
   function clearImages() { for (const url of urls) URL.revokeObjectURL(url); urls = []; }
@@ -784,7 +784,7 @@ export function adminUI(session) {
     manualCleanup:async()=>{const born=sequence,stop=await renderManualCleanup({container:$('admin-panel'),request,run:action=>run(action,born,{review:true}),isCurrent:()=>born===sequence&&visible,loadProof:async row=>{await access.check(controller.signal);return session.adminProof('/api/admin/cases/'+row.case_id+'/files/'+row.file_id,controller.signal);}});if(born===sequence)adminInsightsStop=stop;else stop();},
     members:async()=>{const born=sequence,stop=await renderMemberOverview({container:$('admin-panel'),request,signal:controller.signal});if(born===sequence)adminInsightsStop=stop;else stop();},
     healthMonitor:async()=>{const born=sequence,stop=await renderHealthMonitor({container:$('admin-panel'),request,signal:controller.signal});if(born===sequence)adminInsightsStop=stop;else stop();},
-    cases, backups:()=>{heading('Google Drive 備份');return backupOverview();}, announcements, exports:()=>renderImageExports({container:$('admin-panel'),request,session,signal:controller.signal}), campaigns, leaderboards: boards, tiers, blocks, submissions, audit, staff };
+    cases, backups:()=>{heading('Google Drive 備份');return backupOverview();}, announcements, exports:()=>{heading('圖片批次匯出');return renderImageExports({container:$('admin-panel'),request,session,signal:controller.signal});}, campaigns, leaderboards: boards, tiers, blocks, submissions, audit, staff };
   async function load() {
     if (!visible) return; clearPanel(); const born = sequence;
     await run(async current => {

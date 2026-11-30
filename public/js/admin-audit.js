@@ -19,11 +19,13 @@ export async function renderAdminAudit({container,request,signal,message}){
   for(const n of [10,20,50])select.append(new Option(n+' 筆',String(n)));select.value='20';sizeLabel.append(select);
   const status=make('p','','tiny');status.setAttribute('role','status');
   const error=make('p','','notice warn');error.setAttribute('role','alert');error.hidden=true;
-  const wrap=make('div','','audit-table-wrap'),table=make('table','','audit-table');table.setAttribute('aria-label','管理員操作紀錄');
-  const head=make('thead'),headRow=make('tr'),columns=['時間（台灣）','操作人員','動作','目標','修改摘要','細項'];for(const text of columns){const th=make('th',text);th.scope='col';headRow.append(th);}head.append(headRow);const body=make('tbody');table.append(head,body);wrap.append(table);
+  const wrap=make('div','','audit-table-wrap'),table=make('table','','audit-table');table.setAttribute('aria-label','管理員操作紀錄');table.setAttribute('role','table');
+  const head=make('thead'),headRow=make('tr'),columns=['時間（台灣）','操作人員','動作','目標','修改摘要','細項'];for(const text of columns){const th=make('th',text);th.scope='col';headRow.append(th);}head.append(headRow);const body=make('tbody');body.setAttribute('role','rowgroup');table.append(head,body);wrap.append(table);
   const pager=make('form','','audit-pagination'),previous=button('上一頁',()=>void load(page-1)),next=button('下一頁',()=>void load(page+1)),position=make('span'),pageLabel=make('label','已瀏覽頁碼 '),input=make('input');
   input.type='number';input.min='1';input.max='1';input.value='1';input.step='1';input.required=true;input.inputMode='numeric';input.setAttribute('aria-label','已瀏覽頁碼');pageLabel.append(input);
-  const go=make('button','前往','btn btn-white');go.type='submit';pager.append(previous,position,pageLabel,go,next);
+  const go=make('button','前往','btn btn-white');go.type='submit';
+  const jump=make('div','','audit-page-jump');jump.append(pageLabel,go);
+  pager.append(previous,position,next,jump);
   const explanation=make('p','僅可跳至本次已瀏覽的頁碼；下一頁沿用游標，不掃描深頁或計算全站總筆數。','tiny');
   toolbar.append(sizeLabel,status);container.append(title,intro,toolbar,error,wrap,pager,explanation);
   const alive=()=>!disposed&&!signal.aborted&&container.isConnected;
@@ -56,9 +58,34 @@ export async function renderAdminAudit({container,request,signal,message}){
       const data=await request('audit-logs?'+params);
       if(!alive())return;if(!Array.isArray(data.logs)||data.logs.length>size||!(data.next_cursor===null||typeof data.next_cursor==='string'))throw {code:'SERVICE_UNAVAILABLE'};
       if(reset)cursors=[null];cursors[target-1]=cursor;page=target;committedSize=size;nextCursor=data.next_cursor;details.clear();close();body.replaceChildren();
-      for(const row of data.logs){const tr=make('tr');const read=button('查閱細項',()=>void show(row,read));read.disabled=!row.id||!row.source;
-        for(const [index,value]of [stamp(row.created_at),auditOperator(row),action(row),targetLabel(row),row.reason??action(row),null].entries()){const td=make('td');td.dataset.label=columns[index];if(index===5)td.append(read);else td.textContent=safe(value);tr.append(td);}body.append(tr);}
-      if(!data.logs.length){const tr=make('tr'),td=make('td','目前沒有操作紀錄。');td.colSpan=6;tr.append(td);body.append(tr);}
+      for (const row of data.logs) {
+        const record = make('tr');
+        record.setAttribute('role', 'row');
+        const read = button('查閱細項', () => void show(row, read));
+        read.disabled = !row.id || !row.source;
+        const values = [stamp(row.created_at), auditOperator(row), action(row), targetLabel(row), row.reason ?? action(row)];
+        for (const [index, value] of values.entries()) {
+          const cell = make('td');
+          cell.setAttribute('role', 'cell');
+          cell.dataset.label = index === 0 ? '台灣時間' : columns[index];
+          cell.append(make('span', safe(value), 'audit-value'));
+          record.append(cell);
+        }
+        const controls = make('td', '', 'audit-row-actions');
+        controls.setAttribute('role', 'cell');
+        controls.append(read);
+        record.append(controls);
+        body.append(record);
+      }
+      if (!data.logs.length) {
+        const row = make('tr');
+        const cell = make('td', '目前沒有操作紀錄。', 'audit-empty');
+        row.setAttribute('role', 'row');
+        cell.setAttribute('role', 'cell');
+        cell.colSpan = columns.length;
+        row.append(cell);
+        body.append(row);
+      }
       status.textContent='本頁 '+data.logs.length+' 筆 · '+(nextCursor?'尚有下一頁':'已到目前最後一頁')+(page>=200?' · 已達本次瀏覽上限，請重新整理。':'');
     }catch(cause){if(alive()){size=committedSize;select.value=String(size);error.textContent=message(cause);error.hidden=false;status.textContent='載入失敗，保留最後成功結果。';}}
     finally{loading=false;if(alive())sync();}

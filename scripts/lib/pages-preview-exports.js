@@ -46,7 +46,14 @@ export async function exportFixture(path, options, state, picture, reply) {
     jobs.push(makeJob(fixtureId, { ...defaultFilters }, scene));
   const p = path.split("/").slice(4),
     b = typeof options.body === "string" ? JSON.parse(options.body) : options.body;
-  if (!p[0]) return reply({version:2, jobs: jobs.map(({ packages, ...job }) => job) });
+  if (!p[0]) {
+    const offset = (options.page - 1) * 10;
+    return reply({
+      version: 2,
+      has_more: jobs.length > offset + 10,
+      jobs: jobs.slice(offset, offset + 10).map(({ packages, ...job }) => job),
+    });
+  }
   if (p[0] === "query")
     return scene === "error"
       ? reply("ADMIN_SERVICE_UNAVAILABLE", 503)

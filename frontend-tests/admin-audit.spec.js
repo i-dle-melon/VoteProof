@@ -18,7 +18,16 @@ test('details load only on demand, render safe text, cache per page, Escape/clos
  await page.clock.install();const n=state.calls.filter(c=>c.path.includes('audit-logs')).length;await page.clock.fastForward(120000);expect(state.calls.filter(c=>c.path.includes('audit-logs')).length).toBe(n);
 });
 test('audit table/modal fit mobile and both themes; navigation disposes private details',async({page},info)=>{
+ await page.setViewportSize({width:320,height:740});
  await setup(page,3);for(const theme of ['light','dark']){await page.evaluate(t=>{document.documentElement.dataset.theme=t;},theme);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);await page.screenshot({path:'.wrangler/audit-list-'+info.project.name+'-'+theme+'.png'});await root(page).getByRole('button',{name:'查閱細項'}).first().click();const modal=page.getByRole('dialog',{name:'操作紀錄細項'});await expect(modal).toContainText('修改後資料');const box=await modal.boundingBox();expect(box.width).toBeLessThanOrEqual(page.viewportSize().width);await page.screenshot({path:'.wrangler/audit-ui-'+info.project.name+'-'+theme+'.png'});await modal.getByRole('button',{name:'關閉',exact:true}).click();}
+ const first=root(page).getByRole('table',{name:'管理員操作紀錄'}).locator('tbody tr').first();
+ for(const expected of ['2026/10/23 10:00:00','FAN_ADMIN_01']){
+   const value=first.getByText(expected,{exact:true});
+   await expect(value).toBeVisible();
+   const lineCount=await value.evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);return range.getClientRects().length;});
+   expect(lineCount).toBe(1);
+ }
+ expect((await first.boundingBox()).height).toBeLessThan(220);
  await root(page).getByRole('button',{name:'查閱細項'}).first().click();await page.keyboard.press('Escape');await page.locator('#admin-tabs').getByRole('button',{name:'工作總覽',exact:true}).click();await expect(page.getByRole('dialog',{name:'操作紀錄細項'})).toHaveCount(0);
 });
 test('audit errors preserve last page; permission/MFA failure clears details and cannot show audits',async({page})=>{

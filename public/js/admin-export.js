@@ -30,21 +30,30 @@ const states = {
   completed: "已完成",
   failed: "失敗／可重試",
 };
+const statusFilters = [
+  ["pending", "待審核"],
+  ["approved", "已通過（含已完成）"],
+  ["rejected", "未通過（含重複投稿）"],
+  ["other", "其他（已撤銷）"],
+];
 export async function renderImageExports({ container, request, session, signal }) {
   const root = element("section", "", "image-export");
   root.setAttribute("aria-label", "圖片批次匯出");
   container.append(root);
   root.append(
-    element("h3", "圖片批次匯出"),
     element(
       "p",
-      "以台灣時間篩選投稿，包含所選結束分鐘。ZIP 完成後會自動更新狀態。直接寫檔成功會計入已下載，但不保證檔案永久保存。相容模式請在瀏覽器下載清單確認存檔。",
-      "muted",
+      "依投稿時間篩選圖片。ZIP 產生後會自動更新狀態。相容模式請在瀏覽器下載清單確認存檔。",
+      "tiny",
     ),
   );
   const form = element("form", "", "export-filters");
   form.dataset.previewExport = "true";
   root.append(form);
+  const filtersPanel = element("div", "", "export-filter-fields");
+  const optionsPanel = element("div", "", "export-filter-options");
+  const filterActions = element("div", "", "export-filter-actions");
+  form.append(filtersPanel, optionsPanel, filterActions);
   const field = (name, label, type, value) => {
     const wrap = element("label", label),
       input = element(type === "select" ? "select" : "input");
@@ -53,14 +62,14 @@ export async function renderImageExports({ container, request, session, signal }
     input.id = "export-" + name;
     input.value = value ?? "";
     wrap.append(input);
-    form.append(wrap);
+    filtersPanel.append(wrap);
     return input;
   };
   const defaults = imageExportDefaultRange();
-  const from = field("from", "開始（Asia/Taipei）", "datetime-local", defaults.from),
+  const from = field("from", "開始時間（台灣）", "datetime-local", defaults.from),
     to = field(
       "to",
-      "結束（包含此分鐘，Asia/Taipei）",
+      "結束時間（含此分鐘）",
       "datetime-local",
       defaults.to,
     );
@@ -72,9 +81,9 @@ export async function renderImageExports({ container, request, session, signal }
   entire.type = "checkbox";
   entire.name = "entire";
   entireWrap.prepend(entire);
-  form.append(entireWrap);
+  filterActions.append(entireWrap);
   const undownloadedWrap=element('label','只選未下載','export-check'),undownloaded=element('input');
-  undownloaded.type='checkbox';undownloaded.name='only_undownloaded';undownloaded.checked=true;undownloaded.id='export-only-undownloaded';undownloadedWrap.prepend(undownloaded);form.append(undownloadedWrap);
+  undownloaded.type='checkbox';undownloaded.name='only_undownloaded';undownloaded.checked=true;undownloaded.id='export-only-undownloaded';undownloadedWrap.prepend(undownloaded);filterActions.append(undownloadedWrap);
   const syncDates = () => {
     if (!campaign.value) entire.checked = false;
     entire.disabled = !campaign.value;
@@ -88,7 +97,7 @@ export async function renderImageExports({ container, request, session, signal }
     const set = element("fieldset"),
       title = element("legend", legend);
     set.append(title);
-    form.append(set);
+    optionsPanel.append(set);
     for (const [key, label] of options) {
       const wrap = element("label", label, "export-check"),
         input = element("input");
@@ -103,12 +112,7 @@ export async function renderImageExports({ container, request, session, signal }
   choices(
     "審核狀態",
     "statuses",
-    [
-      ["pending", "待審核"],
-      ["approved", "已通過（含已完成）"],
-      ["rejected", "未通過（含重複投稿）"],
-      ["other", "其他（已撤銷）"],
-    ],
+    statusFilters,
     ["pending", "approved"],
   );
   choices(
@@ -131,26 +135,25 @@ export async function renderImageExports({ container, request, session, signal }
   );
   const mode = field("package_bytes", "下載模式", "select");
   mode.append(
-    new Option("相容下載：每包最多 64 MiB（暫存 ZIP）", String(EXPORT_LIMITS.blobMaxBytes)),
+    new Option("相容下載（每包最多 64 MiB）", String(EXPORT_LIMITS.blobMaxBytes)),
   );
   if (typeof window.showSaveFilePicker === "function") {
-    mode.append(new Option("直接寫入 ZIP 檔案：每包最多 512 MiB", String(EXPORT_LIMITS.maxBytes)));
+    mode.append(new Option("直接寫檔（每包最多 512 MiB）", String(EXPORT_LIMITS.maxBytes)));
     mode.value = String(EXPORT_LIMITS.maxBytes);
   }
   const query = element("button", "查詢並規劃下載包", "btn btn-primary");
   query.type = "submit";
-  form.append(query);
+  filterActions.append(query);
   const message = element("p", "", "notice info");
   message.setAttribute("role", "status");
   message.setAttribute("aria-live", "polite");
   root.append(message);
-  root.append(
-    element(
-      "p",
-      "PNG／JPEG／WEBP 使用 ZIP STORE。相容模式會暫存單包 ZIP（最多 64 MiB 圖片加少量目錄／CSV）；直接寫檔模式逐塊寫入磁碟。",
-      "muted",
-    ),
+  const help = element("details", "", "export-help");
+  help.append(
+    element("summary", "下載模式與存檔說明"),
+    element("p", "相容模式會暫存單包 ZIP（最多 64 MiB 圖片加少量目錄／CSV）；直接寫檔模式逐塊寫入磁碟。直接寫檔成功會計入已下載，但不保證檔案永久保存。", "tiny"),
   );
+  root.append(help);
   const history = element("div", "", "export-history"),
     results = element("div", "", "export-results");
   root.append(history, results);
@@ -170,12 +173,11 @@ export async function renderImageExports({ container, request, session, signal }
         ? "1 個檔案無法取得或已變更；本包未完成，可重試。"
         : adminMessage(error);
   const current = () => !signal.aborted && root.isConnected;
-  const refreshHistory = async () => {
-    const data = await request("image-exports");
+  const refreshHistory = async (targetPage = historyPage) => {
+    const data = await request(targetPage === 1 ? "image-exports" : "image-exports?page=" + targetPage);
     if (!current()) return;
+    historyPage = targetPage;
     history.replaceChildren();
-    const pager=element('div','','tabs');
-    const previous=button('較新紀錄',()=>void refreshHistory(historyPage-1)),next=button('較早紀錄',()=>void refreshHistory(historyPage+1));previous.disabled=historyPage<=1;next.disabled=!data.has_more;pager.append(previous,element('span','第 '+historyPage+' 頁'),next);history.append(pager);
     if (data.jobs.length) {
       const label = element("label", "全站共用匯出工作（快照可下載 7 天）"),
         select = element("select");
@@ -196,6 +198,25 @@ export async function renderImageExports({ container, request, session, signal }
           void loadJob(select.value).catch((e) => (message.textContent = notice(e)));
       });
     }
+    if (historyPage > 1 || data.has_more) {
+      const pager = element("div", "", "export-history-pager");
+      const changePage = async (page) => {
+        previous.disabled = next.disabled = true;
+        try {
+          await refreshHistory(page);
+        } catch (e) {
+          previous.disabled = historyPage <= 1;
+          next.disabled = !data.has_more;
+          message.textContent = notice(e);
+        }
+      };
+      const previous = button("較新紀錄", () => changePage(historyPage - 1));
+      const next = button("較早紀錄", () => changePage(historyPage + 1));
+      previous.disabled = historyPage <= 1;
+      next.disabled = !data.has_more;
+      pager.append(previous, element("span", "第 " + historyPage + " 頁", "tiny"), next);
+      history.append(pager);
+    }
     return data.jobs;
   };
   const loadJob = async (id) => {
@@ -206,12 +227,25 @@ export async function renderImageExports({ container, request, session, signal }
     results.replaceChildren();
     if (!job) return;
     const summary = element("div", "", "export-summary");
-    summary.append(
-      element("strong", `符合條件：${job.image_count.toLocaleString()} 張圖片`),
-      element("span", `總容量：${bytes(job.total_bytes)}`),
-      element("span", `${job.packages.length} 個下載包`),
-      element("span", "建立者："+(job.creator_name??job.creator_fan_id??"管理員")+" · "+new Date(job.created_at).toLocaleString("zh-TW",{timeZone:"Asia/Taipei"})),
-      element("p", "範圍："+(job.filters?.entire_campaign?job.campaign_name:(job.filters?.from??"未提供")+" ～ "+(job.filters?.to??"未提供"))+" · 狀態："+(Array.isArray(job.filters?.statuses)?job.filters.statuses.join(" / "):"未提供")+" · "+(job.filters?.only_undownloaded?"只選未下載":"含已完成圖片")),
+    const metrics = element("dl", "", "admin-metric-grid export-metrics");
+    const total = job.packages.length;
+    const completed = job.packages.filter((p) => p.status === "completed").length;
+    for (const [label, value] of [
+      ["符合條件", `${job.image_count.toLocaleString()} 張`],
+      ["總容量", bytes(job.total_bytes)],
+      ["下載進度", `${completed} / ${total} 包`],
+    ]) {
+      const metric = element("div", "", "admin-metric");
+      metric.append(element("dt", label), element("dd", value));
+      metrics.append(metric);
+    }
+    const range = job.filters?.entire_campaign
+      ? job.campaign_name
+      : `${(job.filters?.from ?? "未提供").replace("T", " ")} ～ ${(job.filters?.to ?? "未提供").replace("T", " ")}`;
+    const statuses = statusFilters.filter(([value]) => job.filters?.statuses?.includes(value)).map(([, label]) => label);
+    summary.append(metrics,
+      element("p", `建立者：${job.creator_name ?? job.creator_fan_id ?? "管理員"} · ${new Date(job.created_at).toLocaleString("zh-TW", {timeZone:"Asia/Taipei"})}`, "tiny"),
+      element("p", `${range} · ${statuses.join("、") || "審核狀態未提供"} · ${job.filters?.only_undownloaded ? "只選未下載" : "含已完成圖片"}`, "tiny"),
     );
     results.append(summary);
     if(job.expired){results.append(element('p','快照已到期；完成紀錄仍保留。請重新查詢建立可用快照。','notice info'));for(const p of job.packages)results.append(element('p','套件 '+p.number+' · '+states[p.status]));return;}
@@ -227,16 +261,35 @@ export async function renderImageExports({ container, request, session, signal }
           "notice info",
         ),
       );
-    results.append(button('重新讀取共用工作',()=>{if(!active&&!batch&&!preparing)void loadJob(job.id).catch(e=>{message.textContent=notice(e);});}));
+    const actions = element("div", "", "export-download-actions");
+    const reload = button("重新讀取共用工作", () => {
+      if (!active && !batch && !preparing) void loadJob(job.id).catch((e) => (message.textContent = notice(e)));
+    });
+    reload.disabled = Boolean(active || batch || preparing);
+    actions.append(reload);
+    const next = job.packages.find((p) => p.status !== "completed");
+    if (next) {
+      const downloadNext = button("下載下一包", () => void downloadPackage(next), "btn btn-primary");
+      downloadNext.disabled = Boolean(active || batch || preparing);
+      actions.append(downloadNext);
+    }
+    const all = button("批次全下載", () => void downloadAll());
+    all.disabled = Boolean(active || batch || preparing);
+    actions.append(all);
+    if (batch) actions.append(button("停止批次下載", () => {
+      batch.cancelled = true;
+      message.textContent = "已要求停止；目前這包結束後不再下載下一包。";
+    }));
+    results.append(actions, element("p", "批次全下載會包含已完成的套件。瀏覽器可能要求允許多個檔案下載。", "tiny"));
     const list = element("div", "", "export-packages");
     results.append(list);
     for (const p of job.packages) {
       const row = element("article", "", "export-package");
       row.dataset.package = String(p.number);
-      const info = element("div");
+      const info = element("div", "", "export-package-info");
       info.append(
         element("strong", String(p.number).padStart(3, "0")),
-        element("p", `${p.image_count} 張 · ${bytes(p.total_bytes)}`),
+        element("span", `${p.image_count} 張 · ${bytes(p.total_bytes)}`, "tiny"),
       );
       const status = element(
         "span",
@@ -252,19 +305,10 @@ export async function renderImageExports({ container, request, session, signal }
       );
       const locked=Number(p.active_lease_until??p.lease_until)>Date.now()/1000;
       download.disabled = Boolean(active || batch || preparing || locked);
-      if(locked)info.append(element('p','其他管理員／瀏覽器正在處理，鎖定至 '+new Date((p.active_lease_until??p.lease_until)*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}),'notice warn'));
       row.append(info, status, download);
+      if(locked)row.append(element('p','其他管理員／瀏覽器正在處理，鎖定至 '+new Date((p.active_lease_until??p.lease_until)*1000).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}),'notice warn'));
       list.append(row);
     }
-    const next = job.packages.find((p) => p.status !== "completed");
-    if (next) {
-      const b = button("下載下一包", () => void downloadPackage(next));
-      b.disabled = Boolean(active || batch || preparing);
-      results.append(b);
-    }
-    const all=button("批次全下載",()=>void downloadAll());all.disabled=Boolean(active||batch||preparing);results.append(all);
-    results.append(element('p','依包號逐包下載此快照的全部套件，包含已完成套件。瀏覽器可能要求允許多個檔案下載；若被阻擋，請允許後使用各包「再次下載」。','tiny'));
-    if(batch)results.append(button('停止批次下載',()=>{batch.cancelled=true;message.textContent='已要求停止；目前這包結束後不再下載下一包。';}));
   }
   async function downloadAll() {
     if(active||preparing||batch||querying||!current())return;
@@ -321,7 +365,11 @@ export async function renderImageExports({ container, request, session, signal }
       worker.terminate();
       active.reject?.(new DOMException("Cancelled", "AbortError"));
     });
-    results.append(progress, cancel);
+    const transfer = element("div", "", "export-transfer");
+    const meter = element("progress");
+    meter.setAttribute("aria-label", "目前套件的圖片處理進度");
+    transfer.append(progress, cancel, meter);
+    results.insertBefore(transfer, results.querySelector(".export-packages"));
     // A fixed mobile bottom nav must not cover the newly appended Cancel.
     if (matchMedia('(max-width: 980px)').matches) cancel.scrollIntoView({block:'center',behavior:'instant'});
     let written = 0,
@@ -371,8 +419,11 @@ export async function renderImageExports({ container, request, session, signal }
         worker.onerror = () => reject(Error("EXPORT_DOWNLOAD_FAILED"));
         worker.onmessage = (event) => {
           const d = event.data;
-          if (d.type === "progress")
-            progress.textContent = `${d.phase}：${d.processed} / ${d.total} 張 · ${bytes(d.downloaded)} / ${bytes(d.totalBytes)}`;
+          if (d.type === "progress") {
+            progress.textContent = `第 ${String(p.number).padStart(3, "0")} 包 · ${d.phase}：${d.processed} / ${d.total} 張 · ${bytes(d.downloaded)} / ${bytes(d.totalBytes)}`;
+            meter.max = d.total || 1;
+            meter.value = d.processed;
+          }
           if (d.type === "chunk")
             void (async () => {
               try {
@@ -504,7 +555,7 @@ export async function renderImageExports({ container, request, session, signal }
         if (current()) {
           render();
           message.textContent = job.reused?"已重用既有快照；後續新增圖片不在此快照，完成後可再查詢。":"下載包已固定。每次點擊只下載一包。";
-          await refreshHistory();
+          await refreshHistory(1);
         }
       } catch (e) {
         message.textContent = notice(e);
@@ -534,7 +585,7 @@ export async function renderImageExports({ container, request, session, signal }
           }
         })(),
     );
-    form.append(more);
+    filterActions.insertBefore(more, query);
   }
   const jobs = await refreshHistory();
   if (jobs?.length) await loadJob(jobs[0].id);

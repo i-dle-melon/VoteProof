@@ -29,6 +29,8 @@ test("Preview Normal/Small/Empty/Error and both themes at 320/390/430/1024/1440"
       await page.setViewportSize({ width, height: 900 });
       await enter(page, "normal", theme);
       await expect(page.locator(".export-summary")).toContainText("4,386");
+      await expect(page.locator(".export-summary")).toContainText("1 / 14 包");
+      await expect(page.locator(".export-summary")).toContainText("待審核、已通過");
       await expect(page.locator(".export-package")).toHaveCount(14);
       for (const state of ["planned", "in_progress", "completed", "failed"])
         await expect(page.locator(`[data-export-state="${state}"]`).first()).toBeVisible();
@@ -55,6 +57,24 @@ test("Preview Normal/Small/Empty/Error and both themes at 320/390/430/1024/1440"
   expect(failures).toEqual([]);
   expect(requests).toEqual([]);
 });
+test("Preview shared export history opens older pages and returns to the latest", async ({ page }) => {
+  await enter(page, "small");
+  const query = page.getByRole("button", { name: "查詢並規劃下載包" });
+  const choices = page.locator("#export-history option");
+  const original = await choices.nth(1).getAttribute("value");
+  for (let i = 0; i < 10; i++) {
+    await query.click();
+    await expect(query).toBeEnabled();
+  }
+  await expect(choices).toHaveCount(11);
+  await page.getByRole("button", { name: "較早紀錄" }).click();
+  await expect(page.locator(".export-history")).toContainText("第 2 頁");
+  await expect(choices).toHaveCount(2);
+  await expect(choices.nth(1)).toHaveAttribute("value", original);
+  await page.getByRole("button", { name: "較新紀錄" }).click();
+  await expect(page.locator(".export-history")).toContainText("第 1 頁");
+  await expect(choices).toHaveCount(11);
+});
 test("Preview ZIP download uses same worker and valid STORE archive; independent package states", async ({
   page,
 }) => {
@@ -63,6 +83,7 @@ test("Preview ZIP download uses same worker and valid STORE archive; independent
   const downloadEvent = page.waitForEvent("download");
   await first.getByRole("button", { name: "下載", exact: true }).click();
   await expect(page.locator("#export-progress")).toContainText(/下載圖片|建立 ZIP|準備/);
+  await expect(page.getByRole("progressbar", { name: "目前套件的圖片處理進度" })).toBeVisible();
   const download = await downloadEvent;
   const zip = unzipSync(new Uint8Array(await readFile(await download.path())));
   expect(Object.keys(zip)).toHaveLength(4);

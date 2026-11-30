@@ -268,7 +268,7 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
     if(p.endsWith('/events'))return reply({schema_compatibility:'p1_legacy_0028_v1',events:[],next_cursor:null,page_size:20,coverage:'unsupported',message:'UI PREVIEW：沒有正式監控資料，UNKNOWN。'});
     return reply('NOT_FOUND',404);
   }
-  if(p.startsWith('/api/admin/image-exports'))return exportFixture(p,{method,body},state,previewPicture,reply);
+  if(p.startsWith('/api/admin/image-exports'))return exportFixture(p,{method,body,page:Number(url.searchParams.get('page') ?? 1)},state,previewPicture,reply);
   if(p==='/api/admin/staff'){
     if(state.identity!=='super_admin')return reply('ADMIN_FORBIDDEN',403);
     if(method==='GET')return reply({memberships:staffMembers});

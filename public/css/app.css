@@ -3071,7 +3071,31 @@ button.legacy-case-row:hover {
 #admin-panel .review-album .inline-review { padding:20px 12px;margin-bottom:16px; }
 .batch-review-controls { padding:16px 0; }
 .batch-review-controls:not([hidden]) { display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px; }
-.batch-review-controls > p:first-child { margin:0; }
+.review-selection-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 4px;
+  white-space: nowrap;
+}
+.review-selection-bar > * { flex: none; }
+.review-selection-bar > p { margin: 0 auto 0 0; font-variant-numeric: tabular-nums; }
+.review-selection-bar .btn { width: auto; min-height: 44px; padding: 8px 12px; }
+.review-selection-bar .review-range-pick {
+  background: #283359;
+  border-color: #657cb5;
+  color: #e4ebff;
+}
+[data-theme="light"] .review-selection-bar .review-range-pick {
+  background: #e8eeff;
+  border-color: #8394bf;
+  color: #253c79;
+}
+.review-selection-bar .review-range-pick:hover:enabled { border-color: currentColor; }
+.review-selection-bar .review-range-pick:disabled { opacity: .65; }
 .batch-review-controls > .tiny,.batch-review-results { grid-column:1/-1; }
 .batch-review-controls > .tiny { margin:0; }
 .manual-review-options:not([hidden]) { grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px;align-items:end;padding:12px 0; }
@@ -3090,7 +3114,7 @@ button.legacy-case-row:hover {
 @media(max-width:600px) {
   #admin-panel .review-album { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .batch-review-controls:not([hidden]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .batch-review-controls > p:first-child { grid-column:1/-1; }
+  .review-selection-bar { gap: 6px; }
   .batch-review-controls > button { padding:10px 6px;font-size:11px; }
 }
 /* Private Admin export: independent bounded packages and cancellable progress. */

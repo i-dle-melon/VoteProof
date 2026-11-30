@@ -289,7 +289,7 @@ export function adminUI(session) {
     const approveAll=button('選取全部未審案件',()=>void selectAll());approveAll.id='admin-approve-all';
     approveAll.hidden=listReview;
     const selectLoaded=button('選取目前已載入案件',()=>{if(busy)return;clearSelection();for(const {row,box,card}of selectable.values())if(box.isConnected&&!box.disabled&&!card.hidden)selectedReviews.set(row.case_id,{...row});syncSelected();});selectLoaded.hidden=!listReview;
-    const rangePick = button('選取範圍內全部可結案案件', async () => {
+    const rangePick = button('篩選範圍內全部可結案案件', async () => {
       if (busy || rangePick.disabled) return;
       clearSelection();
       await run(async current => {
@@ -318,6 +318,7 @@ export function adminUI(session) {
         syncSelected();
       });
     });
+    rangePick.classList.add('review-range-pick');
     rangePick.hidden = reviewMode !== 'all' || !management(access.actor);
     if (!rangePick.hidden) {
       const rangeHint = node('p','跨頁結案：填寫起訖時間並按「篩選」，案件狀態選「全部」或「已通過」，即可選取範圍內所有已通過案件。','tiny');
@@ -364,7 +365,11 @@ export function adminUI(session) {
     const rightReviewButtons=node('div','','review-batch-end-actions');rightReviewButtons.append(clearSelected,rejectSelected);
     const reviewButtons=node('div','','review-batch-actions');reviewButtons.append(approveSelected,rightReviewButtons);
     batchBox.addEventListener('review-selection-change',syncSelected);
-    batchBox.append(batchCount,approveAll,selectLoaded,rangePick,pickLoaded,reviewButtons,manualOptions,progress,progressText,stop,node("p","選取不會審核；確認操作後才送出，每批最多4件。成功不重送，版本衝突需重新載入。","tiny"),batchStatus);$("admin-panel").append(batchBox);renderReviewReport(batchStatus);
+    const selectionBar=node('div','','review-selection-bar');
+    selectionBar.setAttribute('role','group');
+    selectionBar.setAttribute('aria-label','案件選取');
+    selectionBar.append(batchCount,approveAll,selectLoaded,pickLoaded,rangePick);
+    batchBox.append(selectionBar,reviewButtons,manualOptions,progress,progressText,stop,node("p","選取不會審核；確認操作後才送出，每批最多4件。成功不重送，版本衝突需重新載入。","tiny"),batchStatus);$("admin-panel").append(batchBox);renderReviewReport(batchStatus);
     const render = row => {
       const card=node("article","","member-case admin-case-row"),summary=node("div","","case-summary"),player=node("div","","review-person"),actions=node("div","","review-actions");
       const image=button("🖼️",()=>void caseDetail(row.case_id),"case-icon case-preview");image.setAttribute("aria-label","查看證明與審核 "+row.case_id);

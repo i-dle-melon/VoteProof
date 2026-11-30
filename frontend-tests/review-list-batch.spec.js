@@ -116,12 +116,17 @@ test('Pages selects approved submissions across all pages within the inclusive T
   const start = form.getByLabel('投稿開始時間（台灣）');
   const end = form.getByLabel('投稿結束時間（台灣，含該分鐘）');
   const filter = form.getByRole('button',{name:'篩選',exact:true});
-  const selectRange = page.getByRole('button',{name:'選取範圍內全部可結案案件'});
+  const selectRange = page.getByRole('button',{name:'篩選範圍內全部可結案案件'});
   await form.getByLabel('案件狀態').selectOption('approved');
   await start.fill('2026-10-14T12:02');
   await end.fill('2026-10-14T12:23');
   await filter.click();
   await expect(page.locator('.admin-case-row')).toHaveCount(20);
+  const toolbar = page.getByRole('group',{name:'案件選取'});
+  const buttons = toolbar.locator('button:visible');
+  await expect(buttons.last()).toHaveText('篩選範圍內全部可結案案件');
+  const positions = await buttons.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  expect(Math.max(...positions)-Math.min(...positions)).toBeLessThan(2);
   await selectRange.click();
   await expect(page.locator('.batch-review-controls')).toContainText('範圍內已選 22 件');
   await expect(page.locator('#admin-field-batch-action')).toHaveValue('complete');

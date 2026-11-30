@@ -181,6 +181,13 @@ export const cases = ["pending", "approved", "rejected", "pending", "completed"]
   }),
 );
 export const adminCases=[...cases,{...cases[0],case_id:"VP-PREVIEW-006",nickname:"匿名投稿",player_id:"匿名投稿",source:"guest",files:[{file_id:"PREVIEW-IMAGE-6",content_type:"image/png",size:4096}]},{...cases[0],case_id:"VP-PREVIEW-007",nickname:"展示其他粉絲",player_id:"preview_other_fan",review_stage:"detailed",review_risk_reason:"manual_flag",status_reason:"展示人工疑慮（假資料）",files:[{file_id:"PREVIEW-IMAGE-7",content_type:"image/png",size:4096}]}];
+// An opt-in multi-page case set for trying time-range completion in Pages.
+if (new URLSearchParams(globalThis.location?.search).get('preview_review') === 'range') {
+  for (let i = 0; i < 26; i++) {
+    adminCases.push({...cases[1], case_id:'VP-PREVIEW-'+(101+i),
+      created_at:new Date(Date.UTC(2026,9,14,4,i)).toISOString()});
+  }
+}
 export const previewCampaigns=[campaign,{...campaign,campaign_id:"PREVIEW-GROUP",name:"展示團體活動・假資料",category:"團體",solo_target:null}];
 const stamps = createStampPreview(collectedCampaigns, () => previewCampaigns);
 const soloTargets=['miyeon','minnie','soyeon','yuqi','shuhua'].map((target_id,i)=>({target_id,display_name:target_id.toUpperCase(),active:true,sort_order:i+1}));
@@ -510,13 +517,16 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
     const items=JSON.parse(url.searchParams.get('items')??'[]');return reply({results:items.map(i=>{const c=adminCases.find(c=>c.case_id===i.case_id);return c&&c.status==='approved'&&c.version===i.expected_version+1?{ok:true,...c}:{ok:false,case_id:i.case_id,code:'REVIEW_RESULT_UNCONFIRMED'};})});
   }
   if(p==='/api/admin/backups/jobs')return reply({files:[],page:Number(url.searchParams.get('page')??1),page_size:10,total:0,total_pages:1});
-  if (p === "/api/admin/cases")
-    return reply(
-      paged(
-        "cases",
-        adminCases.filter(c=>(!url.searchParams.get("status") || c.status===url.searchParams.get("status")) && (!url.searchParams.get("review_stage") || c.review_stage===url.searchParams.get("review_stage"))).map(c=>({...c,updated_at:c.updated_at??c.created_at,primary_file_id:c.files[0].file_id})),
-      ),
-    );
+  if (p === "/api/admin/cases") {
+    const q = url.searchParams;
+    const rows = state.data === 'empty' ? [] : adminCases.filter(row =>
+      ['status','review_stage','campaign_id','vote_type'].every(key => !q.get(key) || row[key] === q.get(key)) &&
+      (!q.get('created_from') || Date.parse(row.created_at) >= Date.parse(q.get('created_from'))) &&
+      (!q.get('created_to') || Date.parse(row.created_at) < Date.parse(q.get('created_to'))));
+    const offset = Number(q.get('cursor') || 0), end = offset + Number(q.get('limit') || 20);
+    return reply({cases: rows.slice(offset,end).map(c=>({...c,updated_at:c.updated_at??c.created_at,primary_file_id:c.files[0].file_id})),
+      next_cursor: end < rows.length ? String(end) : null});
+  }
   if (p === '/api/admin/backups/missing') {
     const page = Number(url.searchParams.get('page') ?? 1), total = state.data === 'empty' ? 0 : 23;
     return reply({files:Array.from({length:Math.max(0,Math.min(10,total-(page-1)*10))},(_,i)=>({file_id:'PREVIEW-UNSCHEDULED-'+((page-1)*10+i+1),case_id:'VP-PREVIEW-001',created_at:'2026-10-21T02:00:00.000Z',content_type:'image/png',size:1024})),page,page_size:10,total,total_pages:Math.max(1,Math.ceil(total/10))});

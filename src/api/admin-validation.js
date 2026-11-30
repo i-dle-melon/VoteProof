@@ -40,8 +40,8 @@ export function adminPage(url, audit = false) {
     if (f.target_id !== null && !/^[A-Za-z0-9_-]{1,100}$/.test(f.target_id)) invalid();
     if (f.admin_member_id !== null && (!f.admin_member_id.startsWith("M-") || !UUID_PATTERN.test(f.admin_member_id.slice(2)))) invalid();
   }
-  if (f.created_from !== null) f.created_from = day(f.created_from);
-  if (f.created_to !== null) f.created_to = new Date(Date.parse(day(f.created_to)) + 86400000).toISOString();
+  if (f.created_from !== null && (audit || !timestamp(f.created_from))) f.created_from = day(f.created_from);
+  if (f.created_to !== null && (audit || !timestamp(f.created_to))) f.created_to = new Date(Date.parse(day(f.created_to)) + 86400000).toISOString();
   if (f.created_from && f.created_to && f.created_from >= f.created_to) invalid();
   const raw = url.searchParams.get("limit"), limit = raw === null ? REVIEW_LIMITS.defaultPage : Number(raw);
   if (raw !== null && !/^[1-9]\d?$/.test(raw) || limit > REVIEW_LIMITS.maxPage) invalid();

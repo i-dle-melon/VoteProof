@@ -26,7 +26,7 @@ export function setupPreview() {
   document.addEventListener(
     "submit",
     (event) => {
-      if(event.target.matches("#profile-form,#admin-panel .manual-cleanup-filter,[data-preview-review],[data-preview-export],[data-preview-stamp-editor],[data-campaign-editor],[data-board-editor],[data-staff-editor],[data-announcement-editor],[data-block-editor],[data-member-lookup-editor],[data-member-mail-editor],.backup-missing-dialog [data-backup-list-pagination],.paginated-list-dialog [data-history-list-pagination]"))return;
+      if(event.target.matches("#profile-form,#admin-panel .manual-cleanup-filter,[data-preview-review],[data-review-filters],[data-preview-export],[data-preview-stamp-editor],[data-campaign-editor],[data-board-editor],[data-staff-editor],[data-announcement-editor],[data-block-editor],[data-member-lookup-editor],[data-member-mail-editor],.backup-missing-dialog [data-backup-list-pagination],.paginated-list-dialog [data-history-list-pagination]"))return;
       event.preventDefault();
       event.stopImmediatePropagation();
       document.getElementById("preview-action-status").textContent =

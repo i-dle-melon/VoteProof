@@ -192,19 +192,29 @@ export function adminUI(session) {
     const status = field(filters, "filter-status", copy("admin-copy-033"), "select", caseFilterState.status??(reviewMode==="all"?"":"pending"), { choices: [["", copy("admin-copy-034")], ...["pending", "approved", "completed", "rejected", "duplicate", "revoked"].map(k => [k, statusNames[k]])] });
     const campaign = field(filters, "filter-campaign", copy("admin-copy-035"), "text", caseFilterState.campaign, { maxLength: 100 });
     const vote = field(filters, "filter-vote", copy("admin-copy-036"), "select", caseFilterState.vote, { choices: [["", copy("admin-copy-034")], ["Solo", "Solo"], ["團體", "團體"]] });
+    const listReview = reviewMode !== "album";
+    const from = listReview && field(filters,"filter-from","投稿開始時間（台灣）","datetime-local",caseFilterState.from);
+    const to = listReview && field(filters,"filter-to","投稿結束時間（台灣，含該分鐘）","datetime-local",caseFilterState.to);
+    filters.dataset.reviewFilters = "";
+    function applyTimes() {
+      params.delete("created_from"); params.delete("created_to");
+      if (from.value) params.set("created_from", utcFromTaipei(from.value));
+      if (to.value) params.set("created_to", new Date(Date.parse(utcFromTaipei(to.value)) + 60000).toISOString());
+    }
+    if (listReview) applyTimes();
     const search=field(filters,"filter-search","搜尋已載入案件 / 暱稱 / 粉絲 ID","search",caseFilterState.search,{maxLength:100});
     params.delete("status");if(status.value)params.set("status",status.value);if(campaign.value)params.set("campaign_id",campaign.value);if(vote.value)params.set("vote_type",vote.value);
     const matches=row=>[row.case_id,row.nickname,row.player_id].filter(Boolean).join(" ").toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase());
     search.addEventListener("input",()=>{clearSelection();caseFilterState.search=search.value;for(const card of $("admin-panel").querySelectorAll(".admin-case-row"))card.hidden=!card.dataset.search.includes(search.value.trim().toLocaleLowerCase());});
-    submitButton(filters, copy("admin-copy-037"));const filterDisclosure=node("details","","review-filter-disclosure");filterDisclosure.open=reviewMode==="all";filterDisclosure.append(node("summary","篩選案件：活動 / 類型 / 搜尋"),filters);$("admin-panel").append(filterDisclosure);
+    submitButton(filters, copy("admin-copy-037"));const filterDisclosure=node("details","","review-filter-disclosure");filterDisclosure.open=reviewMode==="all";filterDisclosure.append(node("summary","篩選案件：活動 / 類型 / 搜尋"+(listReview?" / 投稿時間":"")),filters);$("admin-panel").append(filterDisclosure);
     const statusTabs=node("div","","tabs admin-status-tabs");statusTabs.setAttribute("aria-label","案件狀態篩選");(reviewMode==="album"?filterDisclosure:$("admin-panel")).append(statusTabs);
     const area = node("section"); $("admin-panel").append(area);
     const batchBox=node("section","","batch-review-controls"),batchCount=node("p","尚未選擇案件"),batchStatus=node("div","","batch-review-results");batchStatus.setAttribute("role","status");
     let selectionMode='manual',allSelection=null;
     const selectable=new Map();
-    const listReview=reviewMode!=="album";
+
     const actionsFor=row=>{const actions=reviewActions(row.status,access.actor.role);if(row.status==='pending'&&(row.review_stage??'initial')==='initial')actions.push('flag_detailed');return actions;};
-    const selectionAllows=action=>selectedReviews.size>0&&[...selectedReviews.values()].every(row=>actionsFor(row).includes(action));
+    const selectionAllows=action=>(selectionMode!=='range'||action==='complete')&&selectedReviews.size>0&&[...selectedReviews.values()].every(row=>actionsFor(row).includes(action));
     const inAllScope=row=>Boolean(allSelection&&row.created_at<=allSelection.cutoff&&row.updated_at<=allSelection.cutoff);
     function clearSelection(){selectionMode='manual';allSelection=null;selectedReviews.clear();syncSelected();}
     const progress=node('progress'),progressText=node('p');progress.hidden=true;progress.setAttribute('aria-label','審核進度');
@@ -231,7 +241,10 @@ export function adminUI(session) {
           await nextPage();if(!current())return;
           if(!window.confirm('確定要'+verb+'已選的全站 '+total+' 件待審初審案件嗎？\n選取截止時間：'+cutoff+'\n'+(rejecting?'不通過原因：'+reason+'\n不發放或扣除積分。':'此操作將正式變更案件審核狀態，並可能發放會員積分。')+'截止後新增或變更的案件不會納入。'))return;
         }else{queue=[...selectedReviews.values()].map(r=>({case_id:r.case_id,expected_version:r.version}));total=queue.length;if(!total)return;
-          if(!window.confirm('確認'+verb+'已選 '+total+' 件案件？\n'+queue.map(r=>r.case_id).join('\n')+(reason?'\n審核原因：'+reason:'')+(duplicateId?'\n共同原案件：'+duplicateId:'')+'\n每件案件仍會檢查權限、狀態與版本；結果不明不重送。'))return;}
+          const scope = selectionMode === 'range'
+            ? '台灣投稿時間：'+from.value.replace('T',' ')+' ～ '+to.value.replace('T',' ')+'（含結束分鐘，跨全部分頁）'
+            : queue.map(r=>r.case_id).join('\n');
+          if(!window.confirm('確認'+verb+'已選 '+total+' 件案件？\n'+scope+(reason?'\n審核原因：'+reason:'')+(duplicateId?'\n共同原案件：'+duplicateId:'')+'\n每件案件仍會檢查權限、狀態與版本；結果不明不重送。'))return;}
         const report={summary:'',failures:[]};reviewReport=report;batchStatus.replaceChildren();progress.hidden=stop.hidden=false;progress.max=total;progress.value=0;
         let done=0,success=0,duplicates=0,failed=0,unconfirmed=0;
         const update=()=>{progress.value=done;progressText.textContent='已處理 '+done+'／'+total+' · '+Math.floor(done/total*100)+'% · 成功 '+success+(duplicates?' · 重複投稿 '+duplicates:'')+' · 失敗 '+failed+' · 未確認 '+unconfirmed+' · 剩餘 '+Math.max(0,total-done);};update();
@@ -276,6 +289,40 @@ export function adminUI(session) {
     const approveAll=button('選取全部未審案件',()=>void selectAll());approveAll.id='admin-approve-all';
     approveAll.hidden=listReview;
     const selectLoaded=button('選取目前已載入案件',()=>{if(busy)return;clearSelection();for(const {row,box,card}of selectable.values())if(box.isConnected&&!box.disabled&&!card.hidden)selectedReviews.set(row.case_id,{...row});syncSelected();});selectLoaded.hidden=!listReview;
+    const rangePick = button('選取範圍內全部可結案案件', async () => {
+      if (busy || rangePick.disabled) return;
+      clearSelection();
+      await run(async current => {
+        const query = new URLSearchParams(params);
+        query.set('status','approved');
+        query.set('limit','20');
+        const rows = new Map(), seen = new Set();
+        let cursor;
+        do {
+          if (cursor) query.set('cursor',cursor);
+          const page = await request('cases?'+query);
+          if (!current()) return;
+          if (!Array.isArray(page.cases)) throw new PublicError('SERVICE_UNAVAILABLE');
+          for (const row of page.cases) {
+            const time = Date.parse(row.created_at);
+            if (row.status === 'approved' && time >= Date.parse(query.get('created_from')) &&
+                time < Date.parse(query.get('created_to')) && matches(row)) rows.set(row.case_id,row);
+          }
+          cursor = page.next_cursor;
+          if (cursor && seen.has(cursor)) throw new PublicError('SERVICE_UNAVAILABLE');
+          seen.add(cursor);
+        } while (cursor);
+        for (const [id,row] of rows) selectedReviews.set(id,row);
+        selectionMode = 'range';
+        manualAction.value = 'complete';
+        syncSelected();
+      });
+    });
+    rangePick.hidden = reviewMode !== 'all' || !management(access.actor);
+    if (!rangePick.hidden) {
+      const rangeHint = node('p','跨頁結案：填寫起訖時間並按「篩選」，案件狀態選「全部」或「已通過」，即可選取範圍內所有已通過案件。','tiny');
+      filterDisclosure.append(rangeHint);
+    }
     const pickLoaded=button(listReview?'選取前20筆可操作案件':'選取前20張初審案件',()=>{
       if(busy)return;if(selectionMode==='first20'){clearSelection();return;}clearSelection();
       for(const {row,box,card} of selectable.values()){if(selectedReviews.size>=20)break;if(!box.isConnected||box.disabled||card.hidden)continue;selectedReviews.set(row.case_id,row);}
@@ -284,6 +331,10 @@ export function adminUI(session) {
     function syncSelected(){
       const total=selectionMode==='all'?allSelection.total:selectedReviews.size;
       batchCount.textContent=selectionMode==='all'?'已選全站 '+total+' 件合格初審案件（含未載入；不受本頁篩選限制）':selectionMode==='first20'?'已選目前可見前 '+total+' 件'+(listReview?'可操作':'初審')+'案件':'已選 '+total+' 筆明確案件';
+      if (selectionMode === 'range') batchCount.textContent = '範圍內已選 '+total+' 件可結案案件（含所有分頁）';
+      rangePick.disabled = busy || !from.value || !to.value || !['','approved'].includes(status.value) ||
+        from.value !== caseFilterState.from || to.value !== caseFilterState.to ||
+        status.value !== (caseFilterState.status ?? '') || campaign.value.trim() !== caseFilterState.campaign || vote.value !== caseFilterState.vote;
       const approveCount=listReview&&!selectionAllows('approve')?0:total,rejectCount=listReview&&!selectionAllows('reject')?0:total;
       approveSelected.dataset.selectionCount=String(approveCount);approveSelected.disabled=busy||!approveCount;
       rejectSelected.dataset.selectionCount=String(rejectCount);rejectSelected.disabled=busy||!rejectCount;
@@ -291,7 +342,7 @@ export function adminUI(session) {
       if(total&&!selectionAllows(manualAction.value))manualAction.value=['approve','reject','mark_duplicate','complete','revoke','flag_detailed'].find(selectionAllows)??'';
       manualExecute.disabled=busy||!selectionAllows(manualAction.value);
       manualRisk.closest('.field').hidden=manualAction.value!=='flag_detailed';
-      manualHint.textContent=total&&!selectionAllows(manualAction.value)?'已選案件沒有共同可執行的操作，請分別選取相容的案件狀態。':'只執行所有已選案件都允許的操作；不會自動包含未勾選或未載入的案件。';
+      manualHint.textContent=selectionMode==='range'?'已跨分頁選取符合篩選的已通過案件。確認筆數後執行結案。':total&&!selectionAllows(manualAction.value)?'已選案件沒有共同可執行的操作，請分別選取相容的案件狀態。':'只執行所有已選案件都允許的操作；不會自動包含未勾選或未載入的案件。';
       for(const [b,active]of [[pickLoaded,selectionMode==='first20'],[approveAll,selectionMode==='all']]){b.setAttribute('aria-pressed',String(active));b.classList.toggle('btn-primary',active);b.classList.toggle('btn-white',!active);}
       for(const {row,box}of selectable.values())box.checked=selectionMode==='all'?inAllScope(row):selectedReviews.has(row.case_id);
     }
@@ -313,7 +364,7 @@ export function adminUI(session) {
     const rightReviewButtons=node('div','','review-batch-end-actions');rightReviewButtons.append(clearSelected,rejectSelected);
     const reviewButtons=node('div','','review-batch-actions');reviewButtons.append(approveSelected,rightReviewButtons);
     batchBox.addEventListener('review-selection-change',syncSelected);
-    batchBox.append(batchCount,approveAll,selectLoaded,pickLoaded,reviewButtons,manualOptions,progress,progressText,stop,node("p","選取不會審核；確認操作後才送出，每批最多4件。成功不重送，版本衝突需重新載入。","tiny"),batchStatus);$("admin-panel").append(batchBox);renderReviewReport(batchStatus);
+    batchBox.append(batchCount,approveAll,selectLoaded,rangePick,pickLoaded,reviewButtons,manualOptions,progress,progressText,stop,node("p","選取不會審核；確認操作後才送出，每批最多4件。成功不重送，版本衝突需重新載入。","tiny"),batchStatus);$("admin-panel").append(batchBox);renderReviewReport(batchStatus);
     const render = row => {
       const card=node("article","","member-case admin-case-row"),summary=node("div","","case-summary"),player=node("div","","review-person"),actions=node("div","","review-actions");
       const image=button("🖼️",()=>void caseDetail(row.case_id),"case-icon case-preview");image.setAttribute("aria-label","查看證明與審核 "+row.case_id);
@@ -334,7 +385,12 @@ export function adminUI(session) {
         const label=node('label','',listReview?'review-list-select':'album-select'),checkbox=node('input');checkbox.type='checkbox';checkbox.dataset.reviewSelect='';checkbox.setAttribute('aria-label','選取案件 '+row.case_id);checkbox.disabled=listReview&&!actionsFor(row).length;label.title=checkbox.disabled?'此狀態或目前權限沒有可執行的審核操作':'選取此案件';label.append(checkbox);
         if(listReview){card.classList.add('review-list-case');photo=node('div','','review-list-proof');photo.append(label,image);}else{const circle=node('span','','album-check');circle.setAttribute('aria-hidden','true');label.append(circle);photo.append(label);}
         selectable.set(row.case_id,{row,box:checkbox,card});checkbox.checked=selectionMode==='all'?inAllScope(row):selectedReviews.has(row.case_id);
-        checkbox.addEventListener('change',()=>{const checked=checkbox.checked;if(selectionMode==='all')clearSelection();selectionMode='manual';if(!listReview&&checked&&selectedReviews.size>=20&&!selectedReviews.has(row.case_id)){syncSelected();return;}if(checked)selectedReviews.set(row.case_id,{...row});else selectedReviews.delete(row.case_id);syncSelected();});
+        checkbox.addEventListener('change',()=>{const checked=checkbox.checked;
+          if(selectionMode==='all')clearSelection();
+          if(selectionMode==='range'){
+            for(const id of selectedReviews.keys())if(!selectable.get(id)?.box.isConnected)selectedReviews.delete(id);
+          }
+          selectionMode='manual';if(!listReview&&checked&&selectedReviews.size>=20&&!selectedReviews.has(row.case_id)){syncSelected();return;}if(checked)selectedReviews.set(row.case_id,{...row});else selectedReviews.delete(row.case_id);syncSelected();});
       }
       thumbnails.observe(image,row);
       if(row.review_stage==="detailed")summary.append(node("span","詳細審核 · "+(riskNames[row.review_risk_reason]??"其他原因"),"tiny"));
@@ -351,9 +407,20 @@ export function adminUI(session) {
     };
     const syncTabs=()=>{for(const tab of statusTabs.children){const active=tab.dataset.status===status.value;tab.classList.toggle("active",active);tab.setAttribute("aria-pressed",String(active));}};
     for(const key of ["","pending","duplicate","approved","completed","rejected","revoked"]){const tab=button(key?statusNames[key]:"全部",()=>{if(busy)return;status.value=key;filters.requestSubmit();},"tab");tab.dataset.status=key;statusTabs.append(tab);}syncTabs();
-    filters.addEventListener("submit", event => { event.preventDefault(); if (busy) return; params.delete("status"); params.delete("campaign_id"); params.delete("vote_type");
+    filters.addEventListener('input', () => {
+      if (to) to.setCustomValidity('');
+      clearSelection();
+    });
+    filters.addEventListener("submit", event => { event.preventDefault(); if (busy) return;
+      if (listReview) {
+        if (from.value && to.value && from.value > to.value) {
+          to.setCustomValidity('結束時間須等於或晚於開始時間'); to.reportValidity(); return;
+        }
+        applyTimes();
+      }
+      params.delete("status"); params.delete("campaign_id"); params.delete("vote_type");
       if (status.value) params.set("status", status.value); if (campaign.value.trim()) params.set("campaign_id", campaign.value.trim()); if (vote.value) params.set("vote_type", vote.value);
-      caseFilterState={status:status.value,campaign:campaign.value.trim(),vote:vote.value,search:search.value};syncTabs();
+      caseFilterState={status:status.value,campaign:campaign.value.trim(),vote:vote.value,search:search.value,from:from.value||'',to:to.value||''};syncTabs();
       void run(loadFiltered);
     }); await loadFiltered();
   }

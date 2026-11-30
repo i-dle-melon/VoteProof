@@ -299,17 +299,21 @@ test('Pages global visual editor edits multiple views and preserves a draft', as
   const editor = page.getByRole('complementary', {name:'全站視覺編輯器'});
   const bar = page.getByRole('group', {name:'案件選取'});
   const range = bar.locator('[data-review-control="range"]');
+  await expect(editor).toBeHidden();
   // Capture phase picks the real button instead of running the simulated review.
   await range.dispatchEvent('click');
   await expect(bar).toContainText('已選 0');
   await expect(range).toHaveAttribute('data-visual-chosen','');
   await editor.getByLabel('顯示文字').fill('選取本日可結案');
-  await editor.getByText('長寬、留白與圓角', {exact:true}).click();
+  const dock = await editor.boundingBox();
+  const canvas = await page.locator('.app-shell').boundingBox();
+  expect(canvas.x + canvas.width).toBeLessThanOrEqual(dock.x + 1);
   await editor.getByLabel('寬度（px）', {exact:true}).fill('172');
   await editor.getByLabel('高度（px）', {exact:true}).fill('52');
   await editor.getByLabel('圓角（px）').fill('26');
   await editor.getByText('配色與文字樣式', {exact:true}).click();
   await editor.getByLabel('背景色').fill('#255cc0');
+  await editor.getByText('位置與版面', {exact:true}).click();
   const swap = editor.getByLabel('與同層元件互換');
   const loaded = await swap.locator('option').filter({hasText:'選取目前已載入案件'}).getAttribute('value');
   await swap.selectOption(loaded);
@@ -318,7 +322,7 @@ test('Pages global visual editor edits multiple views and preserves a draft', as
   await expect(range).toHaveCSS('height','52px');
   await expect(range).toHaveCSS('border-radius','26px');
   await expect(range).toHaveCSS('background-color','rgb(37, 92, 192)');
-  await editor.getByRole('button',{name:'復原', exact:true}).click();
+  await editor.getByRole('button',{name:'返回', exact:true}).click();
   await expect(bar.locator('button:visible').last()).toHaveText('選取本日可結案');
   await editor.getByRole('button',{name:'重做', exact:true}).click();
   await expect(bar.locator('button:visible').first()).toHaveText('選取本日可結案');
@@ -342,4 +346,60 @@ test('Pages global visual editor edits multiple views and preserves a draft', as
   await page.getByRole('button', {name:'全部案件', exact:true}).click();
   await expect(bar.locator('button:visible').first()).toHaveText('選取本日可結案');
   expect(api).toEqual([]);
+});
+
+test('Pages editor long press swaps buttons and one undo restores a slider drag', async ({page}, testInfo) => {
+  await page.goto('http://127.0.0.1:4174/VoteProof/?preview_identity=admin#admin');
+  await page.getByRole('button', {name:'視覺編輯', exact:true}).click();
+  const source = page.getByRole('button', {name:'相簿快速初審', exact:true});
+  const target = page.getByRole('button', {name:'詳細審核', exact:true});
+  await source.scrollIntoViewIfNeeded();
+  const center = async locator => {
+    const {x,y,width,height} = await locator.boundingBox();
+    return [x + width / 2, y + height / 2];
+  };
+  const first = await center(source);
+  const second = await center(target);
+  const touch = testInfo.project.name === 'android-chrome' ? await page.context().newCDPSession(page) : null;
+  if (touch) {
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:first[0],y:first[1]}]});
+  } else {
+    await page.mouse.move(...first);
+    await page.mouse.down();
+  }
+  await expect(source).toHaveAttribute('data-visual-dragging','');
+  if (touch) await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:second[0],y:second[1]}]});
+  else await page.mouse.move(...second, {steps:5});
+  await expect(target).toHaveAttribute('data-visual-drop','');
+  if (touch) await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  else await page.mouse.up();
+  const targetPrecedes = () => target.evaluate(el => el.nextElementSibling?.textContent.includes('相簿快速初審'));
+  expect(await targetPrecedes()).toBe(true);
+  await page.keyboard.press('Control+z');
+  expect(await targetPrecedes()).toBe(false);
+  await page.keyboard.press('Control+y');
+  expect(await targetPrecedes()).toBe(true);
+  const editor = page.getByRole('complementary',{name:'全站視覺編輯器'});
+  const divider = editor.getByRole('separator',{name:'調整設定面板寬度'});
+  const before = await editor.boundingBox();
+  await divider.focus();
+  await page.keyboard.press('ArrowLeft');
+  expect((await editor.boundingBox()).width).toBeGreaterThan(before.width);
+  const slider = editor.getByRole('slider',{name:'圓角滑桿',exact:true});
+  const original = await source.evaluate(el => el.style.borderRadius);
+  await slider.scrollIntoViewIfNeeded();
+  const pos = await slider.boundingBox();
+  await page.mouse.move(pos.x + 10, pos.y + pos.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(pos.x + pos.width / 2, pos.y + pos.height / 2, {steps:6});
+  await page.mouse.up();
+  const radius = await slider.inputValue();
+  await expect(source).toHaveCSS('border-radius', radius + 'px');
+  await page.keyboard.press('Control+z');
+  expect(await source.evaluate(el => el.style.borderRadius)).toBe(original);
+  await page.keyboard.press('Control+y');
+  await expect(source).toHaveCSS('border-radius', radius + 'px');
+  await editor.getByRole('button',{name:'關閉',exact:true}).click();
+  await expect(editor).toBeHidden();
+  expect(await page.locator('body').evaluate(el => getComputedStyle(el).marginRight)).toBe('0px');
 });

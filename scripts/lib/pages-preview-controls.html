@@ -61,20 +61,21 @@
 </aside>
 <template id="preview-visual-editor-template">
   <aside id="preview-visual-editor" aria-label="全站視覺編輯器" hidden>
+    <div class="visual-editor-divider" role="separator" tabindex="0" aria-label="調整設定面板寬度" aria-orientation="vertical"></div>
     <header class="visual-editor-header">
       <h2>全站視覺編輯</h2>
       <div class="visual-editor-tools">
-        <button class="btn btn-white" type="button" data-visual-dock>換邊</button>
+      <button class="btn btn-white" type="button" data-visual-undo aria-keyshortcuts="Control+Z Meta+Z" title="返回（Ctrl+Z）">返回</button>
+      <button class="btn btn-white" type="button" data-visual-redo aria-keyshortcuts="Control+Y Meta+Shift+Z" title="重做（Ctrl+Y）">重做</button>
         <button class="btn btn-white" type="button" data-visual-close>關閉</button>
       </div>
     </header>
     <div class="visual-editor-tools">
       <button class="btn btn-primary" type="button" data-visual-pick aria-pressed="true">點選元件</button>
+      <button class="btn btn-white" type="button" data-visual-dock>換邊</button>
       <button class="btn btn-white" type="button" data-visual-interact aria-pressed="false">操作網頁</button>
-      <button class="btn btn-white" type="button" data-visual-undo>復原</button>
-      <button class="btn btn-white" type="button" data-visual-redo>重做</button>
     </div>
-    <p data-visual-help>點畫面上的元件開始編輯。切換到「操作網頁」可開啟其他頁面、分頁和視窗。</p>
+    <p data-visual-help>長按按鈕後拖到同一組的另一顆按鈕，放開即可交換。</p>
     <div data-visual-inspector hidden>
       <div class="visual-editor-location">
         <strong data-visual-selected></strong>
@@ -88,6 +89,10 @@
         <p data-visual-no-text>這個區塊的文字位在子元件內。可從上方清單選取子元件。</p>
       </details>
       <details open>
+        <summary>長寬、留白與圓角</summary>
+        <div class="visual-editor-grid" data-visual-group="size"></div>
+      </details>
+      <details>
         <summary>位置與版面</summary>
         <div class="visual-editor-tools">
           <button class="btn btn-white" type="button" data-visual-move="-1">往前移</button>
@@ -96,10 +101,6 @@
         <label>與同層元件互換<select data-visual-swap></select></label>
         <div class="visual-editor-grid" data-visual-group="layout"></div>
         <button class="btn btn-white" type="button" data-visual-reset-order>還原同層順序</button>
-      </details>
-      <details>
-        <summary>長寬、留白與圓角</summary>
-        <div class="visual-editor-grid" data-visual-group="size"></div>
       </details>
       <details>
         <summary>配色與文字樣式</summary>

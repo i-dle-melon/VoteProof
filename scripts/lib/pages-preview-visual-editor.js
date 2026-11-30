@@ -118,14 +118,27 @@ export function mountVisualEditor() {
       input.placeholder = '預設';
     }
     label.append(caption + (typeof type === 'number' && property !== 'opacity' ? '（px）' : ''), input);
-    editor.querySelector('[data-visual-group="' + group + '"]').append(label);
-    return { input, property, type, max };
+    const container = editor.querySelector('[data-visual-group="' + group + '"]');
+    let slider;
+    if (input.type === 'number') {
+      slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = type;
+      slider.max = max;
+      slider.setAttribute('aria-label', caption + '滑桿');
+      const field = document.createElement('div');
+      field.append(label, slider);
+      container.append(field);
+    } else {
+      container.append(label);
+    }
+    return { input, slider, property, type, max };
   });
 
   const known = new WeakMap(), live = new Map(), baseStyles = new WeakMap(), baseText = new WeakMap();
   const previouslyEdited = new Set(), previousOrders = new Map();
   const undo = [], redo = [];
-  let draft = readDraft(), chosen, hovered, picking = false, frame;
+  let draft = readDraft(), chosen, hovered, picking = false, editing = false, frame;
 
   function keyOf(element) {
     if (known.has(element)) return known.get(element);
@@ -262,9 +275,13 @@ export function mountVisualEditor() {
     syncText();
     const computed = getComputedStyle(chosen);
     const style = draft.edits[keyOf(chosen)]?.style;
-    for (const {input,property,type} of inputs) {
+    for (const {input,slider,property,type} of inputs) {
       input.value = style?.[property] ?? (type === 'color' ? hexColor(computed[property]) : '');
-      if (input.type === 'number') input.placeholder = computed[property] || '預設';
+      if (slider) {
+        input.placeholder = computed[property] || '預設';
+        const effective = property === 'opacity' ? Number(computed.opacity) * 100 : parseFloat(computed[property]);
+        slider.value = style?.[property] ?? (Number.isFinite(effective) ? Math.round(effective) : slider.min);
+      }
     }
   }
 
@@ -273,11 +290,12 @@ export function mountVisualEditor() {
     chosen?.removeAttribute('data-visual-chosen');
     chosen = element;
     chosen.setAttribute('data-visual-chosen', '');
+    showInspector(true);
     refreshInspector();
   }
 
-  function change(update, refresh = false) {
-    undo.push(structuredClone(draft));
+  function change(update, refresh = false, checkpoint = true) {
+    if (checkpoint) undo.push(structuredClone(draft));
     if (undo.length > 60) undo.shift();
     redo.length = 0;
     update();
@@ -315,38 +333,150 @@ export function mountVisualEditor() {
     if (editor.parentElement !== location) location.append(editor);
   }
 
-  function setOpen(open) {
-    editor.hidden = !open;
-    launch.setAttribute('aria-expanded', String(open));
-    setPicking(open);
-    dockToPage();
-    if (!open) launch.focus();
-    else refreshInspector();
+  const divider = editor.querySelector('.visual-editor-divider');
+  function syncDivider() {
+    if (editor.hidden) return;
+    divider.setAttribute('aria-valuemin', '150');
+    divider.setAttribute('aria-valuemax', String(Math.round(Math.min(document.documentElement.clientWidth * .52, 640))));
+    divider.setAttribute('aria-valuenow', String(Math.round(editor.getBoundingClientRect().width)));
   }
+  function resizeDock(width) {
+    document.body.style.setProperty('--visual-preferred-width', width + 'px');
+    syncDivider();
+  }
+  divider.addEventListener('pointerdown', event => {
+    if (event.button === 0) divider.setPointerCapture(event.pointerId);
+  });
+  divider.addEventListener('pointermove', event => {
+    if (!divider.hasPointerCapture(event.pointerId)) return;
+    resizeDock(editor.hasAttribute('data-visual-opposite') ? event.clientX : document.documentElement.clientWidth - event.clientX);
+  });
+  divider.addEventListener('keydown', event => {
+    if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    const grow = (event.key === 'ArrowRight') === editor.hasAttribute('data-visual-opposite');
+    resizeDock(editor.offsetWidth + (grow ? 16 : -16));
+  });
+  window.addEventListener('resize', syncDivider);
 
-  launch.addEventListener('click', () => setOpen(editor.hidden));
-  control('dock').addEventListener('click', () => editor.toggleAttribute('data-visual-opposite'));
+  function showInspector(show) {
+    editor.hidden = !show;
+    document.body.classList.toggle('preview-visual-split', show);
+    document.body.classList.toggle('preview-visual-left', show && editor.hasAttribute('data-visual-opposite'));
+    launch.setAttribute('aria-expanded', String(show));
+    dockToPage();
+    syncDivider();
+  }
+  function setOpen(open) {
+    editing = open;
+    showInspector(false);
+    chosen?.removeAttribute('data-visual-chosen');
+    chosen = null;
+    setPicking(open);
+    launch.textContent = open ? '結束編輯' : '視覺編輯';
+    launch.title = open ? '點選網頁上的按鈕或文字以展開設定' : '';
+    hint.hidden = !open;
+    if (!open) launch.focus();
+  }
+  const hint = document.createElement('span');
+  hint.hidden = true;
+  hint.textContent = '點選按鈕或文字以展開設定';
+  launch.after(hint);
+  launch.addEventListener('click', () => setOpen(!editing));
+  control('dock').addEventListener('click', () => {
+    editor.toggleAttribute('data-visual-opposite');
+    showInspector(true);
+  });
   control('close').addEventListener('click', () => setOpen(false));
   pick.addEventListener('click', () => setPicking(true));
   control('interact').addEventListener('click', () => setPicking(false));
   document.addEventListener('keydown', event => {
-    if (!editor.hidden && event.key === 'Escape' && !document.querySelector('dialog[open]')) setPicking(false);
+    if (!editing || event.isComposing || event.defaultPrevented) return;
+    if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      if (editor.hidden) setOpen(false);
+      else setPicking(false);
+      return;
+    }
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    // Let the site's own forms keep native text undo in interaction mode.
+    if (!editor.contains(event.target) && event.target.closest?.('textarea, input, [contenteditable="true"]')) return;
+    event.preventDefault();
+    const forward = key === 'y' || event.shiftKey;
+    travel(forward ? redo : undo, forward ? undo : redo);
   });
-  function pointTarget(event) {
-    const element = event.target instanceof HTMLElement ? event.target : event.target.closest?.('svg')?.parentElement;
+  function targetOf(node) {
+    const element = node instanceof HTMLElement ? node : node?.closest?.('svg')?.parentElement;
     return element?.closest('button, a') ?? element;
   }
+  function pointTarget(event) { return targetOf(event.target); }
   document.addEventListener('pointerover', event => {
     if (!picking) return;
     hovered?.removeAttribute('data-visual-hover');
     hovered = pointTarget(event);
     if (editable(hovered)) hovered.setAttribute('data-visual-hover', '');
   });
+  let press, dropTarget, swallowClick = false;
+  function clearPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press.element.removeAttribute('data-visual-dragging');
+    dropTarget?.removeAttribute('data-visual-drop');
+    dropTarget = null;
+    press = null;
+  }
+  function dropAt(event) {
+    const target = targetOf(document.elementFromPoint(event.clientX, event.clientY));
+    return editable(target) && target.matches('button, a') && target !== press.element &&
+      target.parentElement === press.element.parentElement ? target : null;
+  }
   document.addEventListener('pointerdown', event => {
-    if (picking && event.target instanceof HTMLElement && event.target.matches(':disabled') && editable(event.target))
-      select(event.target);
+    if (!event.isPrimary) return;
+    clearPress();
+    swallowClick = false;
+    const element = pointTarget(event);
+    if (!picking || event.button !== 0 || !editable(element)) return;
+    if (element.matches(':disabled')) select(element);
+    if (!element.matches('button, a')) return;
+    press = {element, id:event.pointerId, x:event.clientX, y:event.clientY, active:false};
+    press.timer = setTimeout(() => {
+      press.active = true;
+      element.setAttribute('data-visual-dragging', '');
+    }, 420);
+  }, true);
+  document.addEventListener('pointermove', event => {
+    if (!press || event.pointerId !== press.id) return;
+    if (!press.active) {
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) clearPress();
+      return;
+    }
+    dropTarget?.removeAttribute('data-visual-drop');
+    dropTarget = dropAt(event);
+    dropTarget?.setAttribute('data-visual-drop', '');
+  }, true);
+  document.addEventListener('pointerup', event => {
+    if (!press || event.pointerId !== press.id) return;
+    if (press.active && picking && press.element.isConnected) {
+      const other = dropAt(event);
+      select(press.element);
+      if (other) swap(other);
+      swallowClick = true;
+    }
+    clearPress();
+  }, true);
+  document.addEventListener('pointercancel', clearPress, true);
+  window.addEventListener('blur', clearPress);
+  for (const name of ['contextmenu','dragstart']) document.addEventListener(name, event => {
+    if (picking && editable(pointTarget(event)) && pointTarget(event).matches('button, a')) event.preventDefault();
   }, true);
   document.addEventListener('click', event => {
+    if (swallowClick && event.detail) {
+      swallowClick = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     const element = pointTarget(event);
     if (!picking || !editable(element)) return;
     event.preventDefault();
@@ -367,15 +497,35 @@ export function mountVisualEditor() {
     if (textInput.value.trim()) text[textPart.value] = textInput.value;
     else delete text[textPart.value];
   }));
-  for (const {input,property,type,max} of inputs) input.addEventListener('input', () => {
-    if (!input.validity.valid) return;
-    const value = cleanStyle(input.type === 'number' ? input.valueAsNumber : input.value, type, max);
-    change(() => {
-      const style = entry().style;
-      if (value === undefined) delete style[property];
-      else style[property] = value;
+  for (const {input,slider,property,type,max} of inputs) {
+    function updateStyle(value, checkpoint = true) {
+      if (!chosen?.isConnected) return;
+      change(() => {
+        const style = entry().style;
+        if (value === undefined) delete style[property];
+        else style[property] = value;
+      }, false, checkpoint);
+      const rect = chosen.getBoundingClientRect();
+      control('selected').textContent = describe(chosen) + ' · ' + Math.round(rect.width) + ' × ' + Math.round(rect.height);
+    }
+    input.addEventListener('input', () => {
+      if (!input.validity.valid) return;
+      const value = cleanStyle(input.type === 'number' ? input.valueAsNumber : input.value, type, max);
+      updateStyle(value);
+      if (slider) {
+        if (value === undefined) refreshInspector();
+        else slider.value = value;
+      }
     });
-  });
+    if (!slider) continue;
+    let sliding = false;
+    slider.addEventListener('input', () => {
+      input.value = slider.value;
+      updateStyle(slider.valueAsNumber, !sliding);
+      sliding = true;
+    });
+    for (const name of ['change','blur','pointercancel']) slider.addEventListener(name, () => { sliding = false; });
+  }
 
   control('reset').addEventListener('click', () => change(() => { delete draft.edits[keyOf(chosen)]; }, true));
   control('reset-order').addEventListener('click', () => change(() => { delete draft.orders[keyOf(chosen.parentElement)]; }, true));

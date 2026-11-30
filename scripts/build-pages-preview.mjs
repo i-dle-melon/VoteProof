@@ -100,7 +100,7 @@ export async function buildPagesPreview(output) {
   html = html.replace(/<meta\b[^>]*name="turnstile-site-key"[^>]*>/, "");
   const adapters = {
     "pages-preview-runtime.js": "preview.js",
-    "pages-preview-review-editor.js": "preview-review-editor.js",
+    "pages-preview-visual-editor.js": "preview-visual-editor.js",
     "pages-preview-fixtures.js": "preview-fixtures.js",
     "pages-preview-content.js": "preview-content.js",
     "pages-preview-state.js": "pages-preview-state.js",

@@ -59,62 +59,60 @@
   </details>
   <span id="preview-action-status" role="status"></span>
 </aside>
-<template id="preview-review-editor-template">
-  <aside class="preview-review-editor" aria-label="案件審核視覺編輯" hidden>
-    <header>
-      <h3>案件審核視覺編輯</h3>
-      <button class="btn btn-white" type="button" data-editor-close>關閉編輯</button>
+<template id="preview-visual-editor-template">
+  <aside id="preview-visual-editor" aria-label="全站視覺編輯器" hidden>
+    <header class="visual-editor-header">
+      <h2>全站視覺編輯</h2>
+      <div class="visual-editor-tools">
+        <button class="btn btn-white" type="button" data-visual-dock>換邊</button>
+        <button class="btn btn-white" type="button" data-visual-close>關閉</button>
+      </div>
     </header>
-    <p class="tiny">點下方按鈕或從清單選擇。關閉編輯後可試按調整後的按鈕。</p>
-    <div class="preview-review-fields">
-      <label>編輯元件<select data-editor-target></select></label>
-      <label>按鈕文字<input data-editor-label type="text" maxlength="30" /></label>
+    <div class="visual-editor-tools">
+      <button class="btn btn-primary" type="button" data-visual-pick aria-pressed="true">點選元件</button>
+      <button class="btn btn-white" type="button" data-visual-interact aria-pressed="false">操作網頁</button>
+      <button class="btn btn-white" type="button" data-visual-undo>復原</button>
+      <button class="btn btn-white" type="button" data-visual-redo>重做</button>
     </div>
-    <details open>
-      <summary>位置與排列</summary>
-      <div class="preview-review-fields">
-        <label>與此按鈕互換<select data-editor-swap></select></label>
-        <div class="preview-review-move">
-          <button class="btn btn-white" type="button" data-editor-move="-1">向左移</button>
-          <button class="btn btn-white" type="button" data-editor-move="1">向右移</button>
+    <p data-visual-help>點畫面上的元件開始編輯。切換到「操作網頁」可開啟其他頁面、分頁和視窗。</p>
+    <div data-visual-inspector hidden>
+      <div class="visual-editor-location">
+        <strong data-visual-selected></strong>
+        <button class="btn btn-white" type="button" data-visual-parent>選取上層</button>
+      </div>
+      <label>區塊內元件<select data-visual-child></select></label>
+      <details open>
+        <summary>內容</summary>
+        <label>文字位置<select data-visual-text-part></select></label>
+        <label>顯示文字<textarea data-visual-text rows="2" maxlength="400"></textarea></label>
+        <p data-visual-no-text>這個區塊的文字位在子元件內。可從上方清單選取子元件。</p>
+      </details>
+      <details open>
+        <summary>位置與版面</summary>
+        <div class="visual-editor-tools">
+          <button class="btn btn-white" type="button" data-visual-move="-1">往前移</button>
+          <button class="btn btn-white" type="button" data-visual-move="1">往後移</button>
         </div>
-        <label>整排間距（px）<input data-editor-layout="gap" type="number" min="0" max="40" step="1" /></label>
-        <label>整排對齊<select data-editor-layout="alignment">
-          <option value="">原本排列</option>
-          <option value="start">靠左</option>
-          <option value="center">置中</option>
-          <option value="end">靠右</option>
-          <option value="space-between">平均分散</option>
-        </select></label>
-      </div>
-      <button class="btn btn-white" type="button" data-editor-layout-default>還原排列</button>
-    </details>
-    <details open>
-      <summary>尺寸與文字</summary>
-      <div class="preview-review-fields">
-        <label>寬度（px）<input data-editor-style="width" type="number" min="48" max="420" step="1" placeholder="自動" /></label>
-        <label>高度（px）<input data-editor-style="height" type="number" min="32" max="100" step="1" placeholder="自動" /></label>
-        <label>圓角（px）<input data-editor-style="borderRadius" type="number" min="0" max="999" step="1" /></label>
-        <label>字級（px）<input data-editor-style="fontSize" type="number" min="11" max="28" step="1" /></label>
-        <label>左右留白（px）<input data-editor-style="paddingInline" type="number" min="0" max="40" step="1" /></label>
-        <label>上下留白（px）<input data-editor-style="paddingBlock" type="number" min="0" max="32" step="1" /></label>
-        <label>字重<select data-editor-style="fontWeight"><option value="">預設</option><option value="400">一般</option><option value="600">中粗</option><option value="700">粗體</option><option value="800">特粗</option></select></label>
-        <label>邊框粗細（px）<input data-editor-style="borderWidth" type="number" min="0" max="8" step="1" /></label>
-      </div>
-    </details>
-    <details open>
-      <summary>配色</summary>
-      <div class="preview-review-fields">
-        <label>背景色<input data-editor-style="backgroundColor" type="color" /></label>
-        <label>文字色<input data-editor-style="color" type="color" /></label>
-        <label>邊框色<input data-editor-style="borderColor" type="color" /></label>
-      </div>
-    </details>
-    <div class="preview-review-editor-actions">
-      <button class="btn btn-white" type="button" data-editor-default>還原此按鈕</button>
-      <button class="btn btn-white" type="button" data-editor-undo>復原至已儲存</button>
-      <button class="btn btn-primary" type="button" data-editor-save>儲存草稿</button>
+        <label>與同層元件互換<select data-visual-swap></select></label>
+        <div class="visual-editor-grid" data-visual-group="layout"></div>
+        <button class="btn btn-white" type="button" data-visual-reset-order>還原同層順序</button>
+      </details>
+      <details>
+        <summary>長寬、留白與圓角</summary>
+        <div class="visual-editor-grid" data-visual-group="size"></div>
+      </details>
+      <details>
+        <summary>配色與文字樣式</summary>
+        <div class="visual-editor-grid" data-visual-group="appearance"></div>
+      </details>
+      <button class="btn btn-white" type="button" data-visual-reset>還原選取元件</button>
     </div>
-    <p class="tiny" data-editor-status role="status">草稿儲存在此瀏覽器。</p>
+    <footer class="visual-editor-footer">
+      <div class="visual-editor-tools">
+        <button class="btn btn-white" type="button" data-visual-export>下載草稿</button>
+        <button class="btn btn-primary" type="button" data-visual-save>儲存草稿</button>
+      </div>
+      <p data-visual-status role="status">草稿儲存在此瀏覽器。</p>
+    </footer>
   </aside>
 </template>

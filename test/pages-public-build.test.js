@@ -91,3 +91,21 @@ test("isolated artifact shares actual UI sources and contains only build-only fi
   await assert.rejects(readFile("public/js/preview-fixtures.js"));
   assert.equal(await readFile("public/index.html", "utf8"), before);
 });
+
+test('shared preview packets combine independent changes, detect conflicts and undo a published edit', async () => {
+  const {applyChanges, differences, emptyDesign} = await import('../scripts/lib/pages-preview-design.js');
+  const first = {edits:{'#lookup-title':{style:{width:220},text:{0:'查詢'}}},orders:{}};
+  const packet = {version:1, changes:differences(emptyDesign(),first)};
+  const merged = applyChanges(emptyDesign(),packet);
+  assert.deepEqual(merged,first);
+  assert.deepEqual(applyChanges(merged,packet),first);
+  const other = {edits:{'#home-title':{style:{},text:{0:'活動'}}},orders:{}};
+  const both = applyChanges(merged,{version:1,changes:differences(emptyDesign(),other)});
+  assert.ok(both.edits['#home-title'] && both.edits['#lookup-title']);
+  const conflict = structuredClone(packet);
+  conflict.changes[0].after.style.width = 180;
+  assert.throws(() => applyChanges(merged,conflict),/其他變更/);
+  assert.deepEqual(applyChanges(merged,{version:1,changes:differences(first,emptyDesign())}),emptyDesign());
+  conflict.changes[0].after.style.width = '200%';
+  assert.throws(() => applyChanges(emptyDesign(),conflict),/格式不符/);
+});

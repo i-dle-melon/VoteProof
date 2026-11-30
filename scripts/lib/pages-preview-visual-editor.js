@@ -1,53 +1,17 @@
+import {fields, cleanStyle, cssValue, emptyDesign, differences, applyChanges} from './pages-preview-design.js';
+import {sharedDesign, sequence} from './preview-shared-design.js';
 const draftKey = 'voteproof-preview-visual-v2';
 const legacyKey = 'voteproof-preview-review-draft-v1';
 const excluded = 'script, style, template, option, [hidden], [aria-hidden="true"], #ui-preview-banner, #preview-visual-editor';
 const buttonOrder = ['loaded', 'first20', 'range'];
 const reviewKey = key => '#admin-panel [data-review-control="' + key + '"]';
-const fields = [
-  ['layout','display','排列方式',{block:'區塊',flex:'彈性排列',grid:'網格'}],
-  ['layout','flexDirection','排列方向',{row:'橫向',column:'直向','row-reverse':'橫向反轉','column-reverse':'直向反轉'}],
-  ['layout','justifyContent','主軸對齊',{'flex-start':'靠前',center:'置中','flex-end':'靠後','space-between':'兩端對齊','space-evenly':'均分'}],
-  ['layout','alignItems','交叉軸對齊',{start:'靠前',center:'置中',end:'靠後',stretch:'填滿'}],
-  ['layout','gridTemplateColumns','網格欄數',{1:'一欄',2:'兩欄',3:'三欄',4:'四欄',5:'五欄',6:'六欄'}],
-  ['layout','gap','元件間距',0,120],
-  ['layout','marginBlock','上下外距',-60,160],
-  ['layout','marginInline','左右外距',-60,160],
-  ['size','width','寬度',12,1600],
-  ['size','height','高度',12,1600],
-  ['size','maxWidth','最大寬度',12,1600],
-  ['size','minHeight','最小高度',0,1200],
-  ['size','paddingInline','左右內距',0,100],
-  ['size','paddingBlock','上下內距',0,100],
-  ['size','borderRadius','圓角',0,999],
-  ['size','borderWidth','邊框粗細',0,16],
-  ['appearance','color','文字色','color'],
-  ['appearance','backgroundColor','背景色','color'],
-  ['appearance','borderColor','邊框色','color'],
-  ['appearance','borderStyle','邊框樣式',{solid:'實線',dashed:'虛線',dotted:'點線',none:'無'}],
-  ['appearance','fontSize','字級',8,72],
-  ['appearance','letterSpacing','字距',-4,20],
-  ['appearance','fontWeight','字重',{400:'一般',500:'中等',600:'中粗',700:'粗體',800:'特粗',900:'最粗'}],
-  ['appearance','textAlign','文字對齊',{left:'靠左',center:'置中',right:'靠右',justify:'左右對齊'}],
-  ['appearance','textDecorationLine','文字裝飾',{none:'無',underline:'底線','line-through':'刪除線'}],
-  ['appearance','opacity','不透明度 (%)',10,100],
-  ['appearance','boxShadow','陰影',{none:'無','0 3px 10px #0003':'柔和','0 8px 24px #0005':'浮起'}],
-];
-const cleanStyle = (value, type, max) => {
-  if (type === 'color') return /^#[\da-f]{6}$/i.test(value) ? value : undefined;
-  if (typeof type === 'number') return Number.isInteger(value) && value >= type && value <= max ? value : undefined;
-  return Object.hasOwn(type, value) ? String(value) : undefined;
-};
-const cssValue = (property, value, type) => {
-  if (value === undefined) return '';
-  if (property === 'opacity') return String(value / 100);
-  if (property === 'gridTemplateColumns') return 'repeat(' + value + ',minmax(0,1fr))';
-  return typeof type === 'number' ? value + 'px' : value;
-};
-
 function readDraft() {
   try {
     const saved = JSON.parse(localStorage.getItem(draftKey));
-    if (saved?.edits && saved?.orders) return saved;
+    if (saved?.edits && saved?.orders) {
+      const changes = differences(saved.base ?? emptyDesign(), saved);
+      return applyChanges(sharedDesign, {version:1, changes}, {local:true});
+    }
     const legacy = JSON.parse(localStorage.getItem(legacyKey));
     const edits = {}, orders = {};
     if (legacy?.buttons) {
@@ -62,9 +26,9 @@ function readDraft() {
       const alignment = {start:'flex-start',end:'flex-end',center:'center','space-between':'space-between'};
       edits[parent] = { text:{}, style:{ gap:legacy.gap, justifyContent:alignment[legacy.alignment] } };
     }
-    return { edits, orders };
+    return applyChanges(sharedDesign, {version:1, changes:differences(emptyDesign(), JSON.parse(JSON.stringify({edits, orders})))}, {local:true});
   } catch {
-    return { edits:{}, orders:{} };
+    return structuredClone(sharedDesign);
   }
 }
 
@@ -289,6 +253,7 @@ export function mountVisualEditor() {
     if (!editable(element)) return;
     chosen?.removeAttribute('data-visual-chosen');
     chosen = element;
+    closeReview();
     chosen.setAttribute('data-visual-chosen', '');
     showInspector(true);
     refreshInspector();
@@ -360,6 +325,7 @@ export function mountVisualEditor() {
   window.addEventListener('resize', syncDivider);
 
   function showInspector(show) {
+    if (!show) closeReview();
     editor.hidden = !show;
     document.body.classList.toggle('preview-visual-split', show);
     document.body.classList.toggle('preview-visual-left', show && editor.hasAttribute('data-visual-opposite'));
@@ -382,6 +348,17 @@ export function mountVisualEditor() {
   hint.hidden = true;
   hint.textContent = '點選按鈕或文字以展開設定';
   launch.after(hint);
+  const savedReview = document.createElement('button');
+  savedReview.type = 'button';
+  savedReview.className = 'btn btn-white preview-visual-launch';
+  savedReview.textContent = '我的草稿';
+  savedReview.hidden = !differences(sharedDesign, draft).length;
+  launch.after(savedReview);
+  savedReview.addEventListener('click', () => {
+    if (!editing) setOpen(true);
+    showInspector(true);
+    openReview();
+  });
   launch.addEventListener('click', () => setOpen(!editing));
   control('dock').addEventListener('click', () => {
     editor.toggleAttribute('data-visual-opposite');
@@ -534,26 +511,101 @@ export function mountVisualEditor() {
     destination.push(draft);
     draft = source.pop();
     render();
+    if (!control('review').hidden) reviewChanges();
     refreshInspector();
     status.textContent = '有尚未儲存的變更。';
   }
   control('undo').addEventListener('click', () => travel(undo, redo));
   control('redo').addEventListener('click', () => travel(redo, undo));
+  function closeReview() {
+    editor.classList.remove('is-reviewing');
+    control('review').hidden = true;
+  }
+  function componentLabel(key) {
+    const element = resolve(key);
+    if (!element) return key;
+    const name = element.getAttribute('aria-label') || element.textContent.trim().replace(/\s+/g, ' ');
+    return name.slice(0, 48) || element.id || element.localName;
+  }
+  function reviewChanges() {
+    const changes = differences(sharedDesign, draft);
+    const list = control('changes');
+    list.replaceChildren();
+    for (const {group, key, before, after} of changes) {
+      const item = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = componentLabel(key);
+      item.append(title);
+      function detail(message) {
+        const line = document.createElement('span');
+        line.textContent = message;
+        item.append(line);
+      }
+      if (group === 'orders') {
+        const order = after?.current ?? before.initial;
+        detail('排列順序　' + order.map(componentLabel).join(' → '));
+      } else {
+        const textKeys = new Set([...Object.keys(before?.text ?? {}), ...Object.keys(after?.text ?? {})]);
+        for (const part of textKeys) {
+          if (before?.text?.[part] === after?.text?.[part]) continue;
+          const element = resolve(key);
+          const original = element && baseText.get(textNodes(element)[part])?.trim();
+          detail('文字　' + (before?.text?.[part] ?? original ?? '網站原文') + ' → ' + (after?.text?.[part] ?? original ?? '網站原文'));
+        }
+        for (const [,name,caption,type] of fields) {
+          if (before?.style?.[name] === after?.style?.[name]) continue;
+          function display(value) {
+            if (value === undefined) return '網站預設';
+            if (typeof type === 'object') return type[value];
+            if (name === 'opacity') return value + '%';
+            return cssValue(name, value, type);
+          }
+          detail(caption + '　' + display(before?.style?.[name]) + ' → ' + display(after?.style?.[name]));
+        }
+      }
+      list.append(item);
+    }
+    const count = new Set(changes.map(change => change.key)).size;
+    control('count').textContent = count ? '與共享預覽相比，修改了 ' + count + ' 個元件。' : '你看到的設計已和共享預覽一致。';
+    control('handoff').hidden = !count;
+  }
+  function openReview() {
+    reviewChanges();
+    control('review').hidden = false;
+    editor.classList.add('is-reviewing');
+    editor.scrollTop = 0;
+    editor.querySelector('#visual-review-title').focus();
+  }
+  control('review-open').addEventListener('click', openReview);
+  control('resume').addEventListener('click', () => {
+    closeReview();
+    control('review-open').focus();
+  });
   control('save').addEventListener('click', () => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify(draft));
-      status.textContent = '草稿已儲存於此瀏覽器。';
+      localStorage.setItem(draftKey, JSON.stringify({...draft, base:sharedDesign}));
+      savedReview.hidden = !differences(sharedDesign, draft).length;
+      status.textContent = '已儲存在此瀏覽器。';
     } catch {
-      status.textContent = '瀏覽器無法儲存，可下載草稿。';
+      status.textContent = '瀏覽器儲存空間無法使用，請下載變更檔。';
     }
+    openReview();
   });
-  control('export').addEventListener('click', () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], {type:'application/json'}));
+  function downloadJSON(filename, value) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2) + '\n'], {type:'application/json'}));
     const download = document.createElement('a');
     download.href = url;
-    download.download = 'voteproof-visual-draft.json';
+    download.download = filename;
     download.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  control('export').addEventListener('click', () => downloadJSON('voteproof-visual-draft.json', draft));
+  control('package').addEventListener('click', () => {
+    const changes = differences(sharedDesign, draft);
+    if (!changes.length) return;
+    const filename = 'ui-' + String(sequence + 1).padStart(8, '0') + '-' + crypto.randomUUID() + '.json';
+    downloadJSON(filename, {version:1, changes});
+    status.textContent = '已準備變更檔，下一步請在 GitHub 上傳。';
   });
   window.addEventListener('hashchange', () => {
     chosen?.removeAttribute('data-visual-chosen');

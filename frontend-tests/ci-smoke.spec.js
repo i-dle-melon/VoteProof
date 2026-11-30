@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { applyChanges, emptyDesign } from '../scripts/lib/pages-preview-design.js';
 import { test, expect } from '@playwright/test';
 import { memberFixture } from './member-fixture.mjs';
 import { adminFixture } from './admin-fixture.mjs';
@@ -340,6 +342,31 @@ test('Pages global visual editor edits multiple views and preserves a draft', as
   await editor.getByRole('button',{name:'換邊'}).click();
   await expect(editor).toHaveAttribute('data-visual-opposite','');
   await editor.getByRole('button',{name:'儲存草稿'}).click();
+  await expect(editor.getByRole('heading',{name:'檢視變更'})).toBeVisible();
+  await expect(editor.locator('[data-visual-changes]')).toContainText('查詢投票證明');
+  await expect(editor.locator('[data-visual-changes]')).toContainText('172px');
+  await expect(editor.locator('[data-visual-changes]')).toContainText('排列順序');
+  await expect(editor.getByRole('link',{name:/開啟 GitHub 上傳頁/})).toHaveAttribute('href',
+    'https://github.com/i-dle-melon/VoteProof/upload/codex/storage-cold-v1/ui/preview-changes');
+  const downloading = page.waitForEvent('download');
+  await editor.getByRole('button',{name:'下載變更檔'}).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/^ui-\d{8}-[a-f\d-]+\.json$/);
+  const packet = JSON.parse(await readFile(await download.path(),'utf8'));
+  const published = applyChanges(emptyDesign(),packet);
+  expect(published.edits['#lookup-title'].text['0']).toEqual('查詢投票證明');
+  // A separate visitor sees the reviewed design without a local draft.
+  const visitor = await page.context().browser().newPage();
+  try {
+    await visitor.route('**/js/preview-shared-design.js', route => route.fulfill({
+      contentType:'application/javascript',
+      body:'export const sequence=1; export const sharedDesign=' + JSON.stringify(published)
+    }));
+    await visitor.goto('http://127.0.0.1:4174/VoteProof/#lookup');
+    await expect(visitor.locator('#lookup-title')).toHaveText('查詢投票證明');
+  } finally {
+    await visitor.close();
+  }
   await page.reload();
   await expect(title).toHaveText('查詢投票證明');
   await page.evaluate(() => {location.hash = 'admin';});

@@ -2,6 +2,7 @@
 import { cp, mkdir, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { applyChanges, emptyDesign } from "./lib/pages-preview-design.js";
 import { TIER_ARTWORK } from "../public/js/tier-artwork.js";
 
 // Balanced HTML helpers retained for operator edits and regression checks.
@@ -100,6 +101,7 @@ export async function buildPagesPreview(output) {
   html = html.replace(/<meta\b[^>]*name="turnstile-site-key"[^>]*>/, "");
   const adapters = {
     "pages-preview-runtime.js": "preview.js",
+    "pages-preview-design.js": "pages-preview-design.js",
     "pages-preview-visual-editor.js": "preview-visual-editor.js",
     "pages-preview-fixtures.js": "preview-fixtures.js",
     "pages-preview-content.js": "preview-content.js",
@@ -113,6 +115,21 @@ export async function buildPagesPreview(output) {
   };
   for (const [from, to] of Object.entries(adapters))
     await cp(resolve("scripts/lib", from), resolve(allowed, "js", to));
+  const changesDir = resolve('ui/preview-changes');
+  const changeFiles = (await readdir(changesDir)).filter(name => name.endsWith('.json')).sort();
+  let sharedDesign = emptyDesign(), sequence = 0;
+  for (const name of changeFiles) {
+    const match = /^ui-(\d{8})-[a-f\d-]+\.json$/.exec(name);
+    if (!match) throw Error('請使用編輯器產生的變更檔名 ' + name);
+    try {
+      sharedDesign = applyChanges(sharedDesign, JSON.parse(await readFile(resolve(changesDir, name), 'utf8')));
+    } catch (error) {
+      throw Error(name + ' — ' + error.message);
+    }
+    sequence = Math.max(sequence, Number(match[1]));
+  }
+  await writeFile(resolve(allowed, 'js/preview-shared-design.js'),
+    'export const sharedDesign = ' + JSON.stringify(sharedDesign) + ';\nexport const sequence = ' + sequence + ';\n');
   await cp(resolve("public/js/member-api.js"), resolve(allowed, "js/member-rules.js"));
   await cp(resolve("public/js/submission.js"), resolve(allowed, "js/submission-core.js"));
   let app = await readFile(resolve(allowed, "js/app.js"), "utf8");

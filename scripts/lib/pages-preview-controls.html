@@ -1,5 +1,5 @@
 <aside id="ui-preview-banner" aria-label="UI 預覽情境">
-  <strong>UI PREVIEW · 非正式網站</strong><span>全部是假資料；不登入、不連正式 API；視覺編輯草稿只存於此瀏覽器。</span>
+  <strong>UI PREVIEW · 非正式網站</strong><span>全部是假資料；不登入、不連正式 API；儲存草稿後可送往 GitHub 更新共享預覽。</span>
   <details id="preview-controls">
     <summary>切換預覽情境</summary>
     <div class="preview-controls-grid">
@@ -108,9 +108,24 @@
       </details>
       <button class="btn btn-white" type="button" data-visual-reset>還原選取元件</button>
     </div>
+    <section class="visual-review" data-visual-review hidden aria-labelledby="visual-review-title">
+      <h3 id="visual-review-title" tabindex="-1">檢視變更</h3>
+      <p data-visual-count></p>
+      <ul data-visual-changes></ul>
+      <div data-visual-handoff>
+        <ol>
+          <li><button type="button" class="btn btn-primary" data-visual-package>下載變更檔</button></li>
+          <li><a class="btn btn-white" data-visual-upload href="https://github.com/i-dle-melon/VoteProof/upload/codex/storage-cold-v1/ui/preview-changes" target="_blank" rel="noopener noreferrer">開啟 GitHub 上傳頁 ↗</a>
+          <p>拖入剛下載的檔案，按「Commit changes」，選擇建立新分支並提出 Pull Request。</p></li>
+        </ol>
+        <p>合併至 codex/storage-cold-v1 並發布 UI 預覽後，所有人都能看到修改。</p>
+      </div>
+      <button type="button" class="btn btn-white" data-visual-resume>繼續編輯</button>
+    </section>
     <footer class="visual-editor-footer">
       <div class="visual-editor-tools">
-        <button class="btn btn-white" type="button" data-visual-export>下載草稿</button>
+        <button class="btn btn-white" type="button" data-visual-export>備份草稿</button>
+        <button class="btn btn-white" type="button" data-visual-review-open>檢視變更</button>
         <button class="btn btn-primary" type="button" data-visual-save>儲存草稿</button>
       </div>
       <p data-visual-status role="status">草稿儲存在此瀏覽器。</p>

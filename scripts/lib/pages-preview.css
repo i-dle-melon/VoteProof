@@ -155,3 +155,12 @@ body [data-visual-drop] { outline: 3px dashed var(--primary) !important; outline
   color: var(--button-text);
   border-color: var(--primary);
 }
+
+#preview-visual-editor.is-reviewing > :not(.visual-review, .visual-editor-divider, header, footer),
+#preview-visual-editor.is-reviewing .visual-editor-footer .visual-editor-tools { display: none; }
+.visual-review { overflow-wrap: anywhere; }
+.visual-review ul { padding: 0; list-style: none; }
+.visual-review ul li { padding-block: 8px; border-bottom: 1px solid var(--line); }
+.visual-review ul span { display: block; color: var(--muted); }
+.visual-review ol { padding-inline-start: 24px; }
+.visual-review ol li { margin-block: 10px; }

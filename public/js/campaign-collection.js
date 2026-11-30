@@ -132,14 +132,6 @@ function metric(label, value, className) {
   return { stat, amount };
 }
 
-function trophy() {
-  const art = decorative('div', undefined, 'achievement-art');
-  const plate = element('div', undefined, 'achievement-plate');
-  plate.append(element('span', '✦'), element('span', 'VOTEPROOF'));
-  art.append(plate);
-  return art;
-}
-
 export function campaignCollection(container, ranking) {
   let owner = null;
   let active = false;
@@ -194,26 +186,28 @@ export function campaignCollection(container, ranking) {
     const banner = element('div', undefined, 'achievement-banner');
     const name = element('h2');
     const category = element('span', undefined, 'achievement-category');
-    banner.append(name, category, trophy());
+    const art = decorative('div', undefined, 'achievement-art');
+    banner.append(category, name, art);
 
     const profile = element('div', undefined, 'achievement-profile');
     const who = element('div', undefined, 'achievement-who');
     const person = element('div');
-    person.append(element('strong', member.nickname), element('small', '本次活動成績'));
+    person.append(element('strong', member.nickname));
     who.append(decorative('span', Array.from(member.nickname ?? '')[0] ?? '•', 'achievement-avatar'), person);
     const stats = element('dl', undefined, 'achievement-metrics');
     const rank = metric('名次', '—', 'achievement-rank');
     const points = metric('點數', '—');
     const proofs = metric('證明數', '—');
     stats.append(rank.stat, points.stat, proofs.stat);
-    profile.append(who, stats);
+    banner.append(who);
+    profile.append(stats);
     hero.append(banner, profile);
-    const rule = element('p', '', 'achievement-rule');
+    const rule = element('div', '', 'achievement-rule ticket-thresholds');
     if (campaigns.some(c => c.stamp)) hero.append(rule);
 
     const heading = element('div', undefined, 'achievement-subhead');
     const configured = campaigns.some(c => c.stamp);
-    heading.append(element('h2', '我的活動成果集章'), element('p', configured ? '完成各活動的投稿門檻即可解鎖印章。' : '每枚印章代表一個有計分投稿的已結束活動。'));
+    heading.append(element('h2', '我的活動成果集章'), element('p', configured ? '完成各活動的投稿門檻即可解鎖獎章。' : '每枚印章代表一個有計分投稿的已結束活動。'));
     const collection = element('section', undefined, 'achievement-collection');
     const summary = element('header', undefined, 'achievement-collection-head');
     const count = element('p', '已收集 ');
@@ -247,9 +241,21 @@ export function campaignCollection(container, ranking) {
       name.textContent = campaign.name;
       const stamp = campaign.stamp;
       rule.hidden = !stamp;
+      const isMama = campaign.campaign_id?.toLowerCase() === '2026_mama_fans_choice_2nd';
+      art.className = 'achievement-art ' + (unlocked(campaign) ? 'is-earned' : 'is-locked');
+      art.replaceChildren(stampMedal({ icon: isMama ? 'mama' : undefined, color: isMama ? 'blue' : undefined, ...stamp, earned: unlocked(campaign), index }));
       if (stamp) {
-        const progress = `投稿 ${stamp.proof_count}／${stamp.min_proofs} 次 · ${stamp.proof_days}／${stamp.min_days} 天`;
-        rule.textContent = stamp.description ? stamp.description + ' · ' + progress : progress;
+        rule.replaceChildren(element('strong', '獎章門檻'));
+        for (const [label, count, minimum, unit] of [
+          ['投稿次數', stamp.proof_count, stamp.min_proofs, '次'],
+          ['投稿日數', stamp.proof_days, stamp.min_days, '天']
+        ]) {
+          const line = element('div', undefined, 'ticket-threshold');
+          line.append(element('span', (count >= minimum ? '✓ ' : '○ ') + label),
+            element('span', count + ' ' + unit + ' ／ 需 ' + minimum + ' ' + unit));
+          rule.append(line);
+        }
+        if (stamp.description) rule.append(element('small', stamp.description));
       }
       category.textContent = campaign.category === 'Solo' ? 'Solo 應援活動' : '團體應援活動';
       points.amount.textContent = number.format(campaign.points);

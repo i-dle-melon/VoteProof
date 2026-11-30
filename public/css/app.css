@@ -3918,3 +3918,51 @@ button.legacy-case-row:hover {
 .stamp-row-action { font-size: .82rem; color: var(--primary); }
 @media (max-width: 780px) { .stamp-workspace { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 495px) { .stamp-fields .field:has(input[type="datetime-local"]) { grid-column: 1/-1; } }
+/* Member results ticket and account workspaces */
+.achievement-hero .achievement-banner { gap: 7px; padding-right: 38%; }
+.achievement-banner h2 { margin: 0; }
+.achievement-hero .achievement-art { inset: 0 0 0 auto; }
+.achievement-art::before, .achievement-art .achievement-check { display: none; }
+.achievement-hero .achievement-profile { display: block; padding: 10px 16px; }
+.achievement-hero .achievement-metrics { overflow: hidden; gap: 0; border: 1px solid var(--achievement-line); border-radius: 12px; }
+.achievement-hero .achievement-metric { border: 0; border-radius: 0; }
+.achievement-hero .achievement-metric + .achievement-metric { border-left: 1px solid var(--achievement-line); }
+.ticket-thresholds { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 3px 18px; align-items: center; padding: 8px 16px 12px; }
+.ticket-thresholds > strong { grid-row: span 2; }
+.ticket-threshold { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font-variant-numeric: tabular-nums; }
+.ticket-thresholds small { grid-column: 1/-1; }
+
+.security-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.security-group { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+.security-group h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.security-group p { margin: 6px 0; }
+.security-group .btn { margin: 4px 4px 0 0; }
+#view-security .security-columns ~ .security-group { margin-top: 12px; }
+#security-manage .btn { border-color: color-mix(in srgb,#d79838 55%,var(--line)); }
+#security-error:empty, .member-ledger-drawer .notice:empty, #lookup-message:empty { display: none; }
+.member-ledger-drawer.case-dialog { inset: 0 0 0 auto; margin: 0; width: min(100%,560px); max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 14px 0 0 14px; }
+.member-ledger-drawer .backup-missing-list { gap: 0; }
+.member-ledger-drawer .point-record-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 2px 12px; }
+.point-record-row > p { grid-column: 1; margin: 0; }
+.point-record-row > strong { grid-column: 2; grid-row: 1 / span 3; font-variant-numeric: tabular-nums; }
+.points-credit { color: var(--primary); }
+.points-record-card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.points-record-card .section-title { margin: 0; }
+.points-record-card .mini-kpi { gap: 12px; border: 0; }
+.points-record-card details { margin-left: auto; }
+#owned-cases .member-case, #member-cases .member-case { padding: 10px 4px; }
+#owned-cases .case-icon, #member-cases .case-icon { display: none; }
+#lookup-form .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+#lookup-form .field { grid-column: auto; }
+#lookup-form { margin-block: 12px; }
+@media (min-width: 760px) {
+  #lookup-form { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 0 16px; }
+  #lookup-button { grid-column: 2; grid-row: 1; margin-top: 1.6rem; }
+  #lookup-message { grid-column: 1/-1; }
+  #owned-cases .grow { display: grid; grid-template-columns: 1.3fr 1fr 1fr; align-items: center; gap: 16px; min-width: 0; overflow-wrap: anywhere; }
+}
+@media (max-width: 680px) {
+  .security-columns, #lookup-form .form-grid { grid-template-columns: minmax(0,1fr); }
+  .points-record-card details { width: 100%; }
+  .member-ledger-drawer.case-dialog { border-radius: 0; }
+}

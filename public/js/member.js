@@ -60,12 +60,13 @@ export function memberUI({ changed = () => {}, summaryChanged=()=>{}, campaignNa
       renderRow:row=>{
         const categories={proof_approved:'投稿通過',proof_reapproved:'投稿重新通過',proof_revoked:'投稿撤銷',manual_adjustment:'點數調整'};
         const item=element('article','','point-record-row'),amount=element('strong',(row.points>0?'+':'')+row.points+' 點');
+        amount.className = row.points > 0 ? 'points-credit' : 'points-change';
         item.append(element('p',memberDate(row.created_at),'tiny'),element('p',categories[row.category]??'點數異動'),amount);
-        if(row.campaign_name)item.append(element('p',row.campaign_name));if(row.reason)item.append(element('p',row.reason,'content-lines'));
+        if(row.campaign_name)item.append(element('p',row.campaign_name));if(row.reason && !(row.category === 'proof_approved' && row.reason === 'Proof approved'))item.append(element('p',row.reason,'content-lines'));
         return item;
       },
       onClose:()=>{if(ledgerDialog===dialog)ledgerDialog=null;}
-    });ledgerDialog=dialog;
+    });dialog.classList.add('member-ledger-drawer');ledgerDialog=dialog;
   });
   function closeCase(){if($("owned-case-detail").open)$("owned-case-detail").close();}
   $("owned-case-close").addEventListener("click",closeCase);

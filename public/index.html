@@ -488,30 +488,12 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
             aria-labelledby="lookup-title"
           >
             <div class="page-head">
-              <span class="eyebrow">YOUR PROOF, YOUR RECORD</span>
               <h1 data-view-title id="lookup-title" tabindex="-1">案件查詢</h1>
               <p class="sub">請輸入投稿成功時取得的案件編號與查詢碼。</p>
             </div>
             <a class="btn btn-soft" href="#member" id="lookup-member-shortcut" hidden
               >查看我的案件</a
             >
-            <section
-              id="owned-case-center"
-              class="card case-workspace"
-              hidden
-              aria-label="我的案件"
-            >
-              <div class="section-heading">
-                <h2>我的案件</h2>
-                <span class="eyebrow">YOUR RECORDS</span>
-              </div>
-              <p id="owned-cases-status" role="status" aria-live="polite"></p>
-              <div id="owned-cases" class="list"></div>
-              <button id="owned-cases-more" class="btn btn-soft" type="button" hidden>
-                載入更多案件
-              </button>
-
-            </section>
             <form class="card form-card" id="lookup-form" novalidate>
               <div class="form-grid">
                 <div class="field full">
@@ -547,6 +529,23 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
               <h2>案件資訊</h2>
               <dl class="case-details" id="case-details"></dl>
             </article>
+            <section
+              id="owned-case-center"
+              class="card case-workspace"
+              hidden
+              aria-label="我的案件"
+            >
+              <div class="section-heading">
+                <h2>我的案件</h2>
+
+              </div>
+              <p id="owned-cases-status" role="status" aria-live="polite"></p>
+              <div id="owned-cases" class="list"></div>
+              <button id="owned-cases-more" class="btn btn-soft" type="button" hidden>
+                載入更多案件
+              </button>
+
+            </section>
           </section>
 
           <!-- =========================================================
@@ -1361,13 +1360,9 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
             </div>
             <div class="card form-card">
               <p class="error" id="security-error" role="alert"></p>
+              <div class="security-columns"><section class="security-group"><h2>登入方式</h2>
               <p id="security-google"></p>
               <p id="security-password"></p>
-              <p id="security-totp"></p>
-              <p id="security-recovery-state" class="tiny"></p>
-              <p class="tiny">
-                Google 帳號復原由 Google 管理。VoteProof 密碼復原仍需要 TOTP 與未使用復原碼。
-              </p>
               <button class="btn btn-white" id="security-connect" type="button" hidden>
                 連結 Google</button
               ><button class="btn btn-white" id="security-reauth" type="button" hidden>
@@ -1475,8 +1470,14 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
                 </div>
                 <button class="btn btn-primary" type="submit">驗證並更改密碼</button>
               </form>
+              </section><section class="security-group"><h2>驗證與復原</h2>
+              <p id="security-totp"></p>
+              <p id="security-recovery-state" class="tiny"></p>
+              <p class="tiny">
+                Google 帳號復原由 Google 管理。VoteProof 密碼復原仍需要 TOTP 與未使用復原碼。
+              </p>
               <div id="security-manage" hidden>
-                <h2>Authenticator 與復原碼</h2>
+
                 <p class="tiny">
                   變更安全設定前請重新驗證身份。重新產生復原碼將使舊碼失效；重設 Authenticator
                   將登出所有裝置。
@@ -1492,6 +1493,7 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
               <button class="btn btn-white" type="button" id="security-enroll" hidden>
                 設定 Authenticator</button
               ><button class="btn btn-soft" type="button" id="security-refresh">重新載入</button>
+              </section></div><section class="security-group">
               <h2>重新驗證身份</h2>
               <p class="tiny">
                 管理員在本次登入完成 Authenticator
@@ -1551,12 +1553,13 @@ Commit 後先看 GitHub Pages Preview；確認後才手動發布 Production。
                 </div>
                 <button class="btn btn-primary" type="submit">驗證 Authenticator</button>
               </form>
-              <h2>信任的裝置</h2>
+              </section><section class="security-group"><h2>信任的裝置</h2>
               <p id="security-devices-status" role="status" aria-live="polite"></p>
               <div id="security-devices"></div>
               <button class="btn btn-white" type="button" id="security-revoke-others">
                 撤銷其他信任裝置</button
               ><a class="btn btn-soft" href="#member">返回會員中心</a>
+              </section>
             </div>
           </section>
 

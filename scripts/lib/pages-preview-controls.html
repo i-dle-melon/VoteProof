@@ -75,37 +75,39 @@
       <button class="btn btn-white" type="button" data-visual-dock>換邊</button>
       <button class="btn btn-white" type="button" data-visual-interact aria-pressed="false">操作網頁</button>
     </div>
-    <p data-visual-help>長按按鈕後拖到同一組的另一顆按鈕，放開即可交換。</p>
     <div data-visual-inspector hidden>
+      <div role="tablist" aria-label="元件設定分類" class="visual-editor-tabs">
+        <button type="button" role="tab" id="visual-setting-content-tab" aria-controls="visual-setting-content" aria-selected="true" tabindex="0">內容</button>
+        <button type="button" role="tab" id="visual-setting-size-tab" aria-controls="visual-setting-size" aria-selected="false" tabindex="-1">尺寸</button>
+        <button type="button" role="tab" id="visual-setting-layout-tab" aria-controls="visual-setting-layout" aria-selected="false" tabindex="-1">排列</button>
+        <button type="button" role="tab" id="visual-setting-appearance-tab" aria-controls="visual-setting-appearance" aria-selected="false" tabindex="-1">外觀</button>
+      </div>
       <div class="visual-editor-location">
         <strong data-visual-selected></strong>
         <button class="btn btn-white" type="button" data-visual-parent>選取上層</button>
       </div>
       <label>區塊內元件<select data-visual-child></select></label>
-      <details open>
-        <summary>內容</summary>
+      <section id="visual-setting-content" role="tabpanel" aria-labelledby="visual-setting-content-tab">
         <label>文字位置<select data-visual-text-part></select></label>
         <label>顯示文字<textarea data-visual-text rows="2" maxlength="400"></textarea></label>
         <p data-visual-no-text>這個區塊的文字位在子元件內。可從上方清單選取子元件。</p>
-      </details>
-      <details open>
-        <summary>長寬、留白與圓角</summary>
+      </section>
+      <section id="visual-setting-size" role="tabpanel" aria-labelledby="visual-setting-size-tab" hidden>
         <div class="visual-editor-grid" data-visual-group="size"></div>
-      </details>
-      <details>
-        <summary>位置與版面</summary>
+      </section>
+      <section id="visual-setting-layout" role="tabpanel" aria-labelledby="visual-setting-layout-tab" hidden>
         <div class="visual-editor-tools">
           <button class="btn btn-white" type="button" data-visual-move="-1">往前移</button>
           <button class="btn btn-white" type="button" data-visual-move="1">往後移</button>
         </div>
+        <p data-visual-help>長按按鈕後拖到同一組的另一顆按鈕，放開即可交換。</p>
         <label>與同層元件互換<select data-visual-swap></select></label>
         <div class="visual-editor-grid" data-visual-group="layout"></div>
         <button class="btn btn-white" type="button" data-visual-reset-order>還原同層順序</button>
-      </details>
-      <details>
-        <summary>配色與文字樣式</summary>
+      </section>
+      <section id="visual-setting-appearance" role="tabpanel" aria-labelledby="visual-setting-appearance-tab" hidden>
         <div class="visual-editor-grid" data-visual-group="appearance"></div>
-      </details>
+      </section>
       <button class="btn btn-white" type="button" data-visual-reset>還原選取元件</button>
     </div>
     <section class="visual-review" data-visual-review hidden aria-labelledby="visual-review-title">

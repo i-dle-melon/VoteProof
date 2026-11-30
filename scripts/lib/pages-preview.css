@@ -105,8 +105,11 @@
 .visual-editor-location { justify-content: space-between; }
 #preview-visual-editor p { margin: 8px 0; color: var(--muted); }
 #preview-visual-editor .btn { padding: 6px 10px; min-height: 38px; font-size: .82rem; }
-#preview-visual-editor details { border-top: 1px solid var(--line); padding-block: 8px; }
-#preview-visual-editor summary { font-weight: 700; cursor: pointer; }
+.visual-editor-tabs { display: flex; overflow-x: auto; gap: 2px; margin-block: 8px; border-bottom: 1px solid var(--line); }
+.visual-editor-tabs [role="tab"] { flex: 1 0 auto; white-space: nowrap; padding: 6px 9px; min-height: 38px; background: transparent; color: var(--muted); border: 0; border-bottom: 3px solid transparent; cursor: pointer; font: inherit; }
+.visual-editor-tabs [aria-selected="true"] { border-bottom-color: var(--primary); color: var(--text); font-weight: 700; }
+.visual-editor-tabs [role="tab"]:focus-visible { outline-offset: -3px; }
+#preview-visual-editor [role="tabpanel"] { border-top: 1px solid var(--line); padding-block: 8px; }
 #preview-visual-editor label { display: block; margin-block: 5px; min-width: 0; }
 #preview-visual-editor :is(input, select, textarea) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 38px; padding: 5px; }
 .visual-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }

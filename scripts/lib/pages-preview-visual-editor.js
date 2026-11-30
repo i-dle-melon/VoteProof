@@ -67,6 +67,27 @@ export function mountVisualEditor() {
   const control = name => editor.querySelector('[data-visual-' + name + ']');
   const inspector = control('inspector'), textInput = control('text'), textPart = control('text-part');
   const childSelect = control('child'), swapSelect = control('swap'), pick = control('pick'), status = control('status');
+  const tabList = inspector.querySelector('[role="tablist"]');
+  const tabs = [...tabList.querySelectorAll('[role="tab"]')];
+  function activateTab(active) {
+    for (const tab of tabs) {
+      const selected = tab === active;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      inspector.querySelector('#' + tab.getAttribute('aria-controls')).hidden = !selected;
+    }
+  }
+  for (const [index, tab] of tabs.entries()) {
+    tab.addEventListener('click', () => activateTab(tab));
+    tab.addEventListener('keydown', event => {
+      const next = {ArrowLeft:(index + tabs.length - 1) % tabs.length,
+        ArrowRight:(index + 1) % tabs.length, Home:0, End:tabs.length - 1}[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      tabs[next].focus();
+      activateTab(tabs[next]);
+    });
+  }
   const inputs = fields.map(([group, property, caption, type, max]) => {
     const label = document.createElement('label');
     const input = document.createElement(typeof type === 'object' ? 'select' : 'input');

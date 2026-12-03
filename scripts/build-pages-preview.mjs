@@ -2,7 +2,10 @@
 import { cp, mkdir, readFile, writeFile, readdir, unlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
+import { build } from "esbuild";
 import { applyChanges, emptyDesign } from "./lib/pages-preview-design.js";
+import { markReleaseSource, normalize } from "./lib/pages-preview-release.js";
 import { TIER_ARTWORK } from "../public/js/tier-artwork.js";
 
 // Balanced HTML helpers retained for operator edits and regression checks.
@@ -88,7 +91,11 @@ export async function buildPagesPreview(output) {
     await mkdir(resolve(allowed, file, ".."), { recursive: true });
     await cp(resolve("public", file), resolve(allowed, file));
   }
-  let html = await readFile(resolve(allowed, "index.html"), "utf8");
+  const originalHtml = normalize(await readFile(resolve(allowed, "index.html"), "utf8"));
+  const originalCss = await readFile(resolve("public/css/app.css"), "utf8");
+  const sha256 = text => createHash("sha256").update(normalize(text)).digest("hex");
+  const releaseSource = { html:sha256(originalHtml), css:sha256(originalCss), revision:process.env.GITHUB_SHA ?? "本機預覽" };
+  let html = markReleaseSource(originalHtml);
   html = html.replace(
     "<head>",
     "<head>\n<meta name=\"voteproof-preview\" content=\"isolated\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">",
@@ -129,7 +136,12 @@ export async function buildPagesPreview(output) {
     sequence = Math.max(sequence, Number(match[1]));
   }
   await writeFile(resolve(allowed, 'js/preview-shared-design.js'),
-    'export const sharedDesign = ' + JSON.stringify(sharedDesign) + ';\nexport const sequence = ' + sequence + ';\n');
+    'export const sharedDesign = ' + JSON.stringify(sharedDesign) + ';\nexport const sequence = ' + sequence +
+    ';\nexport const releaseSource = ' + JSON.stringify(releaseSource) + ';\n');
+  await build({
+    entryPoints:["scripts/lib/pages-preview-release.js"], outfile:resolve(allowed,"js/preview-release.js"),
+    bundle:true, platform:"browser", format:"esm", minify:true, logLevel:"silent"
+  });
   await cp(resolve("public/js/member-api.js"), resolve(allowed, "js/member-rules.js"));
   await cp(resolve("public/js/submission.js"), resolve(allowed, "js/submission-core.js"));
   let app = await readFile(resolve(allowed, "js/app.js"), "utf8");
@@ -144,7 +156,7 @@ export async function buildPagesPreview(output) {
   // Preview-only framing: the banner must not cover the fixed desktop brand.
   await writeFile(
     resolve(allowed, "css/app.css"),
-    (await readFile(resolve("public/css/app.css"), "utf8")) +
+    originalCss +
       "\n" +
       (await readFile(resolve("scripts/lib/pages-preview.css"), "utf8")),
   );

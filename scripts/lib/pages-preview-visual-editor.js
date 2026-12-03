@@ -1,5 +1,5 @@
 import {fields, cleanStyle, cssValue, emptyDesign, differences, applyChanges} from './pages-preview-design.js';
-import {sharedDesign, sequence} from './preview-shared-design.js';
+import {sharedDesign, sequence, releaseSource} from './preview-shared-design.js';
 const draftKey = 'voteproof-preview-visual-v2';
 const legacyKey = 'voteproof-preview-review-draft-v1';
 const excluded = 'script, style, template, option, [hidden], [aria-hidden="true"], #ui-preview-banner, #preview-visual-editor';
@@ -637,6 +637,9 @@ export function mountVisualEditor() {
     const count = new Set(changes.map(change => change.key)).size;
     control('count').textContent = count ? '與共享預覽相比，修改了 ' + count + ' 個元件。' : '你看到的設計已和共享預覽一致。';
     control('handoff').hidden = !count;
+    control('release-style').hidden = !changes.some(change =>
+      change.group === 'edits' && Object.keys({...change.before?.style,...change.after?.style}).length);
+    control('release-status').textContent = '';
   }
   function openReview() {
     reviewChanges();
@@ -660,13 +663,16 @@ export function mountVisualEditor() {
     }
     openReview();
   });
-  function downloadJSON(filename, value) {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2) + '\n'], {type:'application/json'}));
+  function downloadFile(filename, blob) {
+    const url = URL.createObjectURL(blob);
     const download = document.createElement('a');
     download.href = url;
     download.download = filename;
     download.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function downloadJSON(filename, value) {
+    downloadFile(filename,new Blob([JSON.stringify(value, null, 2) + '\n'], {type:'application/json'}));
   }
   control('export').addEventListener('click', () => downloadJSON('voteproof-visual-draft.json', draft));
   control('package').addEventListener('click', () => {
@@ -675,6 +681,57 @@ export function mountVisualEditor() {
     const filename = 'ui-' + String(sequence + 1).padStart(8, '0') + '-' + crypto.randomUUID() + '.json';
     downloadJSON(filename, {version:1, changes});
     status.textContent = '已準備變更檔，下一步請在 GitHub 上傳。';
+  });
+
+  const productionSource = 'https://github.com/i-dle-melon/VoteProof/blob/codex/p1-0028-independent-release-20261027/public/';
+  control('release-index').href = productionSource + 'index.html';
+  control('release-stylesheet').href = productionSource + 'css/app.css';
+  control('release-download').addEventListener('click', async () => {
+    const button = control('release-download');
+    const feedback = control('release-status');
+    button.disabled = true;
+    try {
+      const {buildReleaseFiles,releaseZip,normalize,sourceMarker} = await import('./preview-release.js');
+      const changes = differences(sharedDesign, draft);
+      const sourceOf = element => element?.getAttribute(sourceMarker) ?? undefined;
+      const items = changes.map(({group,key,before,after}) => {
+        const element = resolve(key);
+        const item = {group,source:sourceOf(element),label:componentLabel(key)};
+        if (group === 'orders') {
+          const order = after ?? before;
+          item.initial = order.initial.map(key => sourceOf(resolve(key)));
+          item.current = (after?.current ?? order.initial).map(key => sourceOf(resolve(key)));
+        } else {
+          const parts = element ? textNodes(element) : [];
+          item.text = Object.keys({...before?.text,...after?.text}).filter(index => before?.text?.[index] !== after?.text?.[index])
+            .map(index => ({index,before:before?.text?.[index],after:after?.text?.[index],
+              original:baseText.get(parts[index]) ?? parts[index]?.data}));
+          item.styles = Object.keys({...before?.style,...after?.style}).filter(property => before?.style?.[property] !== after?.style?.[property])
+            .map(property => ({property,before:before?.style?.[property],after:after?.style?.[property]}));
+        }
+        return item;
+      });
+      async function readSource(name, filename) {
+        const file = control('release-' + name).files[0];
+        if (!file || file.name !== filename) throw Error('請從上方 GitHub 連結下載並選取 ' + filename + '。');
+        const content = await file.text();
+        const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(normalize(content)));
+        const hex = Array.from(new Uint8Array(hash),byte => byte.toString(16).padStart(2,'0')).join('');
+        if (hex !== releaseSource[name]) throw Error(filename + ' 與這次預覽版本不同。請先把正式分支的新檔案同步至預覽分支 codex/storage-cold-v1 並發布 UI 預覽，再回來開啟草稿。');
+        return content;
+      }
+      const html = await readSource('html','index.html');
+      const css = items.some(item => item.source && item.styles?.length) ? await readSource('css','app.css') : '';
+      const result = buildReleaseFiles(html,css,items,CSS.escape);
+      downloadFile('VoteProof-release.zip',new Blob([releaseZip(result,releaseSource.revision)],{type:'application/zip'}));
+      const paths = Object.keys(result.files);
+      feedback.textContent = (paths.length ? '替換檔案 ' + paths.join('、') + '。' : '本次只有發布說明與對照表。') +
+        (result.skipped.length ? '另有 ' + result.skipped.length + ' 項需修改原始程式，請看 ZIP 內說明。' : '');
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
   });
   window.addEventListener('hashchange', () => {
     chosen?.removeAttribute('data-visual-chosen');

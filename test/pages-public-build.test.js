@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
+import { buildReleaseFiles, markReleaseSource } from "../scripts/lib/pages-preview-release.js";
 import {
   buildPagesPreview,
   removeElement,
@@ -24,6 +25,26 @@ test("balanced HTML helpers fail closed without removing neighboring layout", ()
     ),
     '<nav><a href="#home">home</a></nav>',
   );
+});
+test("release replaces only source files changed by the selected draft", () => {
+  const html = '<!doctype html><html><head><meta name="unrelated" content="original"></head><body><div><button id="first"> First <b>child</b></button> <button>Second</button></div></body></html>';
+  const at = fragment => String(html.indexOf(fragment));
+  const css = 'body { color: black; }\n';
+  assert.match(markReleaseSource(html), /<button id="first" data-vp-release-source="\d+"> First/);
+  const first = {group:'edits',source:at('<button id='),label:'First',text:[],styles:[{property:'width',after:172}]};
+  const cssOnly = buildReleaseFiles(html,css,[first],value => value);
+  assert.deepEqual(Object.keys(cssOnly.files),['public/css/app.css']);
+  assert.match(cssOnly.files['public/css/app.css'], /#first \{\n  width: 172px;/);
+  const edits = [
+    {...first,text:[{index:0,original:'First',after:'X < Y & Z'}]},
+    {group:'orders',source:at('<div>'),label:'Button group',initial:[at('<button id='),at('<button>')],current:[at('<button>'),at('<button id=')]},
+    {group:'edits',source:undefined,label:'Dynamic row',text:[],styles:[]},
+  ];
+  const both = buildReleaseFiles(html,css,edits,value => value);
+  assert.match(both.files['public/index.html'], /<button>Second<\/button> <button id="first"> X &lt; Y &amp; Z <b>child<\/b>/);
+  assert.match(both.files['public/index.html'], /<meta name="unrelated" content="original">/);
+  assert.equal(both.skipped.length,1);
+  assert.match(both.skipped[0],/Dynamic row/);
 });
 test("isolated artifact shares actual UI sources and contains only build-only fixture transports", async () => {
   const before = await readFile("public/index.html", "utf8"),

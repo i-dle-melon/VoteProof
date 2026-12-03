@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
 import { applyChanges, emptyDesign } from '../scripts/lib/pages-preview-design.js';
 import { test, expect } from '@playwright/test';
 import { memberFixture } from './member-fixture.mjs';
@@ -357,6 +358,7 @@ test('Pages global visual editor edits multiple views and preserves a draft', as
   await expect(editor.locator('[data-visual-changes]')).toContainText('查詢投票證明');
   await expect(editor.locator('[data-visual-changes]')).toContainText('172px');
   await expect(editor.locator('[data-visual-changes]')).toContainText('排列順序');
+  await editor.getByText('更新共享 UI 預覽',{exact:true}).click();
   await expect(editor.getByRole('link',{name:/開啟 GitHub 上傳頁/})).toHaveAttribute('href',
     'https://github.com/i-dle-melon/VoteProof/upload/codex/storage-cold-v1/ui/preview-changes');
   const downloading = page.waitForEvent('download');
@@ -371,7 +373,7 @@ test('Pages global visual editor edits multiple views and preserves a draft', as
   try {
     await visitor.route('**/js/preview-shared-design.js', route => route.fulfill({
       contentType:'application/javascript',
-      body:'export const sequence=1; export const sharedDesign=' + JSON.stringify(published)
+      body:'export const sequence=1; export const releaseSource={}; export const sharedDesign=' + JSON.stringify(published)
     }));
     await visitor.goto('http://127.0.0.1:4174/VoteProof/#lookup');
     await expect(visitor.locator('#lookup-title')).toHaveText('查詢投票證明');
@@ -384,6 +386,33 @@ test('Pages global visual editor edits multiple views and preserves a draft', as
   await page.getByRole('button', {name:'全部案件', exact:true}).click();
   await expect(bar.locator('button:visible').first()).toHaveText('選取本日可結案');
   expect(api).toEqual([]);
+});
+
+test('Pages formal release ZIP contains only changed source files and rejects stale originals', async ({page}) => {
+  await page.goto('http://127.0.0.1:4174/VoteProof/#lookup');
+  await page.getByRole('button',{name:'視覺編輯',exact:true}).click();
+  await page.locator('#lookup-title').click();
+  const editor = page.getByRole('complementary',{name:'全站視覺編輯器'});
+  await editor.getByLabel('顯示文字').fill('查詢活動案件');
+  await editor.getByRole('button',{name:'儲存草稿',exact:true}).click();
+  await editor.getByText('匯出正式發布包',{exact:true}).click();
+  const input = editor.locator('[data-visual-release-html]');
+  const zipButton = editor.getByRole('button',{name:'下載正式發布 ZIP'});
+  await input.setInputFiles({name:'index.html',mimeType:'text/html',buffer:Buffer.from('<h1>old</h1>')});
+  await zipButton.click();
+  await expect(editor.locator('[data-visual-release-status]')).toContainText('預覽版本不同');
+  await input.setInputFiles('public/index.html');
+  const ready = page.waitForEvent('download');
+  await zipButton.click();
+  const archive = await ready;
+  const files = unzipSync(await readFile(await archive.path()));
+  expect(Object.keys(files)).toEqual(['RELEASE-GUIDE.md','replacement/public/index.html']);
+  const original = await readFile('public/index.html','utf8');
+  expect(strFromU8(files['replacement/public/index.html'])).toBe(original.replace('tabindex="-1">案件查詢</h1>','tabindex="-1">查詢活動案件</h1>'));
+  const guide = strFromU8(files['RELEASE-GUIDE.md']);
+  expect(guide).toContain('public/index.html');
+  expect(guide).toContain('approved_sha');
+  expect(guide).not.toContain('public/css/app.css');
 });
 
 test('Pages editor long press swaps buttons and one undo restores a slider drag', async ({page}, testInfo) => {

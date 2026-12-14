@@ -6,10 +6,9 @@ test('auto duplicate batch results stay distinct from approvals and failures in 
  // with real handlers/SQLite; this does not provide trusted proof or call Production.
  await page.route('**/js/preview-fixtures.js',async route=>{
   const response=await route.fetch(),source=await response.text();
-  const before='row.status="approved";row.version++;row.points_awarded=row.source==="guest"?0:10;return {ok:true,...row,outcome:"approved"};';
+  const before='return {ok:true,...row,outcome:"approved"};';
   expect(source.split(before)).toHaveLength(2);
-  await route.fulfill({response,body:source.replace(before,`row.status=item.case_id==='VP-PREVIEW-006'?'approved':'duplicate';row.version++;
-   row.points_awarded=row.status==='duplicate'||row.source==='guest'?0:10;
+  await route.fulfill({response,body:source.replace(before,`if(item.case_id!=='VP-PREVIEW-006'){row.status='duplicate';row.points_awarded=0;}
    return {ok:true,...row,outcome:row.status==='duplicate'?'duplicate':'approved'};`)});
  });
  for(const theme of['dark','light']){

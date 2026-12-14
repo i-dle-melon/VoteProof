@@ -166,11 +166,13 @@ test('Preview new modules load without errors/404 and both themes remain respons
  }
  const csp=await page.evaluate(()=>window.cspEvents);
  await testInfo.attach('csp-events',{body:JSON.stringify(csp),contentType:'application/json'});
- // Windows WebKit reports style-src-attr on native SELECT internals even though
- // the document contains no authored style attribute. Keep CSP intact and
- // assert only native SELECT creation sites without authored style attributes; all other console errors still fail.
+ // WebKit reports style-src-attr on native SELECT internals, including the
+ // inspector selects built by the visual editor. Authored inline styles and
+ // events outside these known creation sites still fail this test.
  if(browserName==='webkit'&&csp.length){
-  expect(csp.every(e=>e.directive==='style-src-attr'&&(!e.source||/\/js\/(admin|admin-members-overview|admin-health-monitor)\.js$/.test(e.source))&&e.tag==='SELECT'&&!e.hasStyle)).toBe(true);
+  const nativeSelectSources=/\/js\/(admin|admin-members-overview|admin-health-monitor|preview-visual-editor)\.js$/;
+  expect(csp.filter(e=>e.directive!=='style-src-attr'||e.tag!=='SELECT'||e.hasStyle||e.sample||
+    (e.source&&!nativeSelectSources.test(e.source)))).toEqual([]);
   expect(errors).toHaveLength(csp.length);
   expect(errors.every(e=>e.startsWith('Refused to apply a stylesheet because its hash'))).toBe(true);
  }else expect(errors).toEqual([]);

@@ -59,6 +59,25 @@ test('manual risk reason moves case to detailed queue without rejection or autom
  await card.locator('.case-preview').click({position:{x:12,y:12}});await page.locator('#admin-field-action').selectOption('approve');await page.locator('[data-preview-review] button[type=submit]').click();
  await expect(page.locator('.inline-review')).toHaveCount(0);await expect(card.locator(':scope > .status')).toHaveText('已通過');
 });
+test('revoked case shows the original review explanation in the member case dialog', async ({page}) => {
+  page.on('dialog', dialog => dialog.accept());
+  await page.goto(base+'#admin');
+  await ready(page);
+  await page.getByRole('button', {name:'全部案件', exact:true}).click();
+  const card = page.locator('.admin-case-row[data-case-id="VP-PREVIEW-002"]');
+  await card.locator('.case-preview').click();
+  await page.locator('#admin-field-action').selectOption('revoke');
+  await page.getByLabel('審核說明', {exact:true}).fill('原有撤銷說明');
+  await page.locator('[data-preview-review] button[type=submit]').click();
+  await expect(card.locator(':scope > .status')).toHaveText('已撤銷');
+
+  await page.evaluate(() => { location.hash = 'lookup'; });
+  await page.locator('#owned-cases button').filter({hasText:'VP-PREVIEW-002'}).click();
+  const details = page.getByRole('dialog', {name:'案件詳情'});
+  await expect(details.getByText('審核說明', {exact:true})).toBeVisible();
+  await expect(details.getByText('原有撤銷說明', {exact:true})).toBeVisible();
+});
+
 test('album and inline detail fit mobile Dark/Light; leaving Admin clears private images',async({page})=>{
  for(const width of [320,390,430])for(const theme of ['dark','light']){
   await page.setViewportSize({width,height:850});await page.goto(base+'&preview_theme='+theme+'#admin');await ready(page);

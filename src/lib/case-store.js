@@ -87,8 +87,12 @@ export async function insertCase(db, input, record, files, manifest) {
   }
 }
 
+// Pending cases may have an internal explanation for escalation to detailed review.
+export const CASE_REVIEW_EXPLANATION = `CASE WHEN status IN ('approved','completed','rejected','duplicate','revoked')
+  THEN NULLIF(TRIM(status_reason), '') END AS review_explanation`;
+
 export const guestCase = (db, id) => db.prepare(`SELECT id, case_id, created_at, nickname,
-  campaign_id, vote_type, vote_date, status, points_awarded, query_key_hash
+  campaign_id, vote_type, vote_date, status, points_awarded, query_key_hash, ${CASE_REVIEW_EXPLANATION}
   FROM cases WHERE case_id = ?`).bind(id).first();
 
 export async function guestFiles(db, internalId) {

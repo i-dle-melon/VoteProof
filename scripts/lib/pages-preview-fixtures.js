@@ -508,7 +508,9 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
     return reply(paged("cases", cases.slice(0, Number(url.searchParams.get("limit") ?? 10))));
   if (p.startsWith("/api/me/cases/")) {
     const row = cases.find((c) => p.endsWith("/" + c.case_id));
-    return row && state.data !== "empty" ? reply(row) : reply("CASE_NOT_FOUND", 404);
+    if (!row || state.data === "empty") return reply("CASE_NOT_FOUND", 404);
+    const { status_reason, note, ...data } = row;
+    return reply({ ...data, review_explanation: row.status === "pending" ? null : status_reason });
   }
   if(p==='/api/admin/cases/initial-review'){
     const list=state.data==='empty'?[]:adminCases.filter(c=>c.status==='pending'&&c.review_stage==='initial'&&!c.review_risk_reason).sort((a,b)=>a.case_id.localeCompare(b.case_id));

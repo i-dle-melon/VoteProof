@@ -60,10 +60,29 @@ test("client supplied member_id cannot bind or impersonate another member", asyn
 test("owner-only case queries deny other member, absent id and Guest cases uniformly", async () => {
   const a = await login(local), b = await login(local), created = await memberCase(a, await local.upload());
   assert.equal((await local.fetch(`/api/me/cases/${created.data.case_id}`, "GET", undefined, a.headers)).status, 200);
-  await local.db.prepare("UPDATE cases SET status_reason='僅供本人查看' WHERE case_id=?").bind(created.data.case_id).run();
-  assert.equal((await (await local.fetch(`/api/me/cases/${created.data.case_id}`, "GET", undefined, a.headers)).json()).data.rejection_reason, null);
+  const memberPath = `/api/me/cases/${created.data.case_id}`;
+  const lookupPath = `/api/cases/${created.data.case_id}`;
+  const lookupHeaders = { "X-Case-Query-Key": created.data.query_key };
+  await local.db.prepare("UPDATE cases SET status_reason='僅供本人查看', note='內部投稿備註' WHERE case_id=?").bind(created.data.case_id).run();
+  const pending = (await (await local.fetch(memberPath, "GET", undefined, a.headers)).json()).data;
+  assert.equal(pending.rejection_reason, null);
+  assert.equal(pending.review_explanation, null);
+  const pendingLookup = (await (await local.fetch(lookupPath, "GET", undefined, lookupHeaders)).json()).data;
+  assert.equal(pendingLookup.review_explanation, null);
   await local.db.prepare("UPDATE cases SET status='rejected' WHERE case_id=?").bind(created.data.case_id).run();
-  assert.equal((await (await local.fetch(`/api/me/cases/${created.data.case_id}`, "GET", undefined, a.headers)).json()).data.rejection_reason, '僅供本人查看');
+  const rejected = (await (await local.fetch(`/api/me/cases/${created.data.case_id}`, "GET", undefined, a.headers)).json()).data;
+  assert.equal(rejected.rejection_reason, '僅供本人查看');
+  assert.equal(rejected.review_explanation, '僅供本人查看');
+  await local.db.prepare("UPDATE cases SET status='revoked', status_reason='原有撤銷說明' WHERE case_id=?").bind(created.data.case_id).run();
+  for (const [path, headers] of [[memberPath, a.headers], [lookupPath, lookupHeaders]]) {
+    const response = await local.fetch(path, "GET", undefined, headers);
+    assert.equal(response.status, 200);
+    const revoked = (await response.json()).data;
+    assert.equal(revoked.status, 'revoked');
+    assert.equal(revoked.review_explanation, '原有撤銷說明');
+    assert.ok(!Object.hasOwn(revoked, 'note'));
+    assert.ok(!Object.hasOwn(revoked, 'status_reason'));
+  }
   const denied = await expectError(await local.fetch(`/api/me/cases/${created.data.case_id}`, "GET", undefined, b.headers), 404, "CASE_NOT_FOUND");
   const absent = created.data.case_id.slice(0, 12) + "A".repeat(16);
   assert.deepEqual(await expectError(await local.fetch(`/api/me/cases/${absent}`, "GET", undefined, b.headers), 404, "CASE_NOT_FOUND"), denied);

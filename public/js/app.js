@@ -539,7 +539,8 @@ $("lookup-form").addEventListener("submit", async (event) => {
     if (!data || data.case_id !== id) throw new Error();
     const campaign = campaigns.find((c) => c.campaign_id === data.campaign_id);
     for (const [label, value] of [["案件編號", data.case_id], ["建立時間", dateLabel(data.created_at)],
-      ["投票活動", campaign?.name ?? "活動資訊目前無法取得"], ["投票類型", data.vote_type], ["投票日期", data.vote_date], ["案件狀態", statusLabels[data.status] ?? "狀態更新中"]]) {
+      ["投票活動", campaign?.name ?? "活動資訊目前無法取得"], ["投票類型", data.vote_type], ["投票日期", data.vote_date],
+      ["案件狀態", statusLabels[data.status] ?? "狀態更新中"], ["審核說明", data.review_explanation]]) {
       const description = node("dd", value ?? "—");
       if (label === "案件狀態") { description.replaceChildren(node("span", value, "status")); }
       $("case-details").append(node("dt", label), description);

@@ -227,7 +227,8 @@ export function adminUI(session) {
       if(listReview&&!selectionAllows(action))return;
       const rejecting=action==='reject',verb=action==='approve'?'通過':rejecting?'不通過':reviewNames[action];let reason=null,duplicateId=null;
       if(['reject','mark_duplicate','revoke'].includes(action)||action==='flag_detailed'&&manualRisk.value==='other'){
-        reason=window.prompt((rejecting?'不通過原因':verb+'原因')+'（必填，1～500字；同批案件共用）');if(reason===null)return;reason=reason.trim();if(!reason||[...reason].length>500||/[\u0000-\u001f\u007f]/.test(reason)){batchStatus.replaceChildren(node('p','請填寫1～500字有效的審核原因。','notice error'));return;}}
+        const audience=action==='flag_detailed'?'僅後台可見':'使用者可見';
+        reason=window.prompt((rejecting?'不通過原因':verb+'原因')+'（'+audience+'；必填，1～500字；同批案件共用）');if(reason===null)return;reason=reason.trim();if(!reason||[...reason].length>500||/[\u0000-\u001f\u007f]/.test(reason)){batchStatus.replaceChildren(node('p','請填寫1～500字有效的審核原因。','notice error'));return;}}
       if(action==='mark_duplicate'){duplicateId=window.prompt('原案件編號（必填；全部已選案件會綁定此原案，後端逐件驗證）');if(duplicateId===null)return;duplicateId=duplicateId.trim();if(!/^VP-\d{8}-[A-HJ-NP-Z2-9]{16}$/.test(duplicateId)){batchStatus.replaceChildren(node('p','請填寫有效的原案件編號。','notice error'));return;}}
       const fields=listReview?{action,...(reason?{reason}:{}),...(duplicateId?{duplicate_of_case_id:duplicateId}:{}),...(action==='flag_detailed'?{review_risk_reason:manualRisk.value}:{})}:rejecting?{reason}:{};
       const born=sequence;let finished=false;
@@ -489,7 +490,17 @@ export function adminUI(session) {
     panel.append(button("收合",()=>collapseReview(),"btn btn-white review-collapse"));
     await run(async current => {
       const data = await request("cases/" + encodeURIComponent(id)); if (!current()) return;
-      panel.append(detailFields(data, [[copy("admin-copy-041"), data.case_id], [copy("admin-copy-042"), data.source==="guest"?"匿名投稿":data.nickname], [copy("admin-copy-043"), data.source==="guest"?"匿名投稿，沒有粉絲 ID":data.player_id], [copy("admin-copy-044"), data.campaign_id], [copy("admin-copy-045"), data.vote_date], [copy("admin-copy-046"), data.vote_type], [copy("admin-copy-047"), stamp(data.created_at)], [copy("admin-copy-048"), statusNames[data.status]], [copy("admin-copy-049"), data.status_reason], [copy("admin-copy-050"), data.note], [copy("admin-copy-051"), data.points_awarded]]));
+      panel.append(detailFields(data, [
+        [copy("admin-copy-041"), data.case_id],
+        [copy("admin-copy-042"), data.source === "guest" ? "匿名投稿" : data.nickname],
+        [copy("admin-copy-043"), data.source === "guest" ? "匿名投稿，沒有粉絲 ID" : data.player_id],
+        [copy("admin-copy-044"), data.campaign_id], [copy("admin-copy-045"), data.vote_date],
+        [copy("admin-copy-046"), data.vote_type], [copy("admin-copy-047"), stamp(data.created_at)],
+        [copy("admin-copy-048"), statusNames[data.status]], [copy("admin-copy-049"), data.status_reason],
+        [copy("admin-copy-050"), data.review_note ?? data.status_reason],
+        ...(data.note ? [["投稿備註", data.note]] : []),
+        [copy("admin-copy-051"), data.points_awarded],
+      ]));
       const backupBox = node('section', '', 'member-case'); backupBox.append(node('h3', copy('backup-title'))); $('admin-panel').append(backupBox);
       try {
         const backups = await request('cases/' + encodeURIComponent(id) + '/backups');
@@ -554,8 +565,17 @@ export function adminUI(session) {
       const action = field(form, "action", copy("admin-copy-056"), "select", choices.includes(preferredAction) ? preferredAction : choices[0], { choices: choices.map(key => [key, reviewNames[key]]) });
       const risk=field(form,"review_risk_reason","詳細審核原因","select",data.review_risk_reason??"manual_flag",{choices:Object.entries(riskNames)});
       const reason = field(form, "reason", copy("admin-copy-049"), "textarea", "", { maxLength: 500 });
+      const reviewNote = field(form, "review-note", `${copy("admin-copy-050")}（僅後台可見）`, "textarea", "",
+        { maxLength: 500, placeholder: "留空時沿用審核說明" });
       const duplicate = field(form, "duplicate", copy("admin-copy-057"), "text", "", { maxLength: 28 });
-      const sync = () => {risk.closest(".field").hidden=action.value!=="flag_detailed";risk.disabled=action.value!=="flag_detailed";reason.required = action.value==="flag_detailed" && risk.value==="other" || ["reject", "mark_duplicate", "revoke"].includes(action.value); duplicate.disabled = action.value !== "mark_duplicate"; duplicate.required = !duplicate.disabled; };
+      const sync = () => {
+        const flagging = action.value === "flag_detailed";
+        risk.closest(".field").hidden = risk.disabled = !flagging;
+        reason.labels[0].textContent = `${copy("admin-copy-049")}（${flagging ? "僅後台可見" : "使用者可見"}）`;
+        reason.required = (flagging && risk.value === "other") || ["reject", "mark_duplicate", "revoke"].includes(action.value);
+        duplicate.disabled = action.value !== "mark_duplicate";
+        duplicate.required = !duplicate.disabled;
+      };
       risk.addEventListener("change",sync);action.addEventListener("change", sync); sync(); submitButton(form, copy("admin-copy-058"));
       const errorText=node("p","","notice warn");errorText.setAttribute("role","alert");form.append(errorText);
       form.addEventListener("submit",event=>{event.preventDefault();if(form.inert || !form.reportValidity())return;
@@ -563,7 +583,13 @@ export function adminUI(session) {
           if(!window.confirm(copy("admin-copy-026")))return;
           try {
             const working=node('progress');working.setAttribute('aria-label','案件審核處理中');panel.append(working);
-            const position=scrollY;const result=await mutate("cases/"+data.case_id+"/review",{action:action.value,expected_version:data.version,reason:reason.value.trim()||null,...(action.value==="flag_detailed"?{review_risk_reason:risk.value}:{}),...(action.value==="mark_duplicate"?{duplicate_of_case_id:duplicate.value.trim()}:{})});
+            const position = scrollY;
+            const result = await mutate("cases/" + data.case_id + "/review", {
+              action: action.value, expected_version: data.version,
+              reason: reason.value.trim() || null, review_note: reviewNote.value.trim() || null,
+              ...(action.value === "flag_detailed" ? { review_risk_reason: risk.value } : {}),
+              ...(action.value === "mark_duplicate" ? { duplicate_of_case_id: duplicate.value.trim() } : {}),
+            });
             if(!stillCurrent())return;
             await request("overview").catch(()=>{});
             const state=card.querySelector(":scope > .status");if(state){state.className="status "+result.status;state.textContent=statusNames[result.status]??"已更新";}

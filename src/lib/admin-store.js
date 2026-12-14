@@ -28,9 +28,16 @@ export async function adminCases(db, page) {
     next_cursor: rows.length > page.limit ? encodeCursor([page.scope, last.priority, last.created_at, last.id]) : null };
 }
 export async function adminCase(db, caseId) {
-  return readSummary(db,`SELECT ${SUMMARY_COLUMNS}, c.id, c.upload_intent_id, c.member_id, c.note, c.status_reason,
+  const sql = `SELECT ${SUMMARY_COLUMNS}, c.id, c.upload_intent_id, c.member_id, c.note, c.status_reason, c.review_note,
     c.status_updated_at, c.status_updated_by, c.reviewed_at, c.reviewer_id, c.point_status, c.point_transaction_id, d.case_id AS duplicate_of_case_id
-    FROM cases c LEFT JOIN cases d ON d.id = c.duplicate_of_case_id WHERE c.case_id = ?`,[caseId],'first');
+    FROM cases c LEFT JOIN cases d ON d.id = c.duplicate_of_case_id WHERE c.case_id = ?`;
+  try {
+    return await readSummary(db, sql, [caseId], 'first');
+  } catch (error) {
+    // Existing reviews remain usable during the rollout of the optional notes column.
+    if (!/no such column:\s*c\.review_note\b/i.test(String(error))) throw error;
+    return readSummary(db, sql.replace('c.review_note,', 'NULL AS review_note,'), [caseId], 'first');
+  }
 }
 export const adminFiles = async (db, id) => (await legacyProofMetadata(db,()=>db.prepare(`SELECT f.id AS file_id,f.content_type,f.size,f.created_at,p.state storage_state
   FROM case_files f LEFT JOIN cold_proofs p ON p.file_id=f.id WHERE f.case_id = ? ORDER BY f.id`).bind(id).all(),()=>db.prepare('SELECT f.id AS file_id,f.content_type,f.size,f.created_at,NULL AS storage_state FROM case_files f WHERE f.case_id=? ORDER BY f.id').bind(id).all())).results;
@@ -41,7 +48,8 @@ export async function applyReview(db, actor, row, input, automaticReference = nu
     const reference=await db.prepare(EXACT_REVIEW_MATCH+" ORDER BY other.created_at,other.case_internal_id LIMIT 1").bind(row.id).first();
     if(reference){
       const duplicate={...reviewInput({action:'mark_duplicate',expected_version:input.expectedVersion,
-        reason:'R2 已驗證 SHA-256 相同；同會員同活動原案已通過，自動歸類重複投稿。',duplicate_of_case_id:reference.case_id},actor.role),initialOnly:input.initialOnly};
+        reason:'R2 已驗證 SHA-256 相同；同會員同活動原案已通過，自動歸類重複投稿。',review_note:input.reviewNote,
+        duplicate_of_case_id:reference.case_id},actor.role),initialOnly:input.initialOnly};
       return applyReview(db,actor,row,duplicate,reference);
     }
   }
@@ -54,6 +62,9 @@ export async function applyReview(db, actor, row, input, automaticReference = nu
     if (!target || target.id === row.id || !["approved", "completed"].includes(target.status)) throw invalidDuplicate();
   }
   const mutationId = crypto.randomUUID(), now = new Date().toISOString();
+  const explanation = input.action === 'complete' ? input.reason ?? row.status_reason : input.reason;
+  const reviewNote = input.reviewNote ?? null;
+  const writeReviewNote = reviewNote !== null || row.review_note != null;
   const before = JSON.stringify({ status: row.status, version: row.version, duplicate_of_case_id: row.duplicate_of_case_id,
     points_awarded: row.points_awarded, point_status: row.point_status,review_stage:row.review_stage,review_risk_reason:row.review_risk_reason,status_reason:row.status_reason });
   // The unique marker belongs only to this winning UPDATE. A losing UPDATE
@@ -61,6 +72,7 @@ export async function applyReview(db, actor, row, input, automaticReference = nu
   let result;
   try{result = await db.batch([
     db.prepare(`UPDATE cases SET status = ?, version = version + 1, updated_at = ?, status_reason = ?,
+      ${writeReviewNote ? 'review_note = ?,' : ''}
       status_updated_at = ?, status_updated_by = ?, reviewed_at = ?, reviewer_id = ?,
       duplicate_flag = ?, duplicate_of_case_id = ?, last_review_id = ?,review_stage=CASE WHEN ?='flag_detailed' THEN 'detailed' ELSE review_stage END,review_risk_reason=CASE WHEN ?='flag_detailed' THEN ? ELSE review_risk_reason END
       WHERE id = ? AND status = ? AND version = ? AND (?=0 OR (review_stage='initial' AND review_risk_reason IS NULL)) AND ${REVIEW_AUTH_GUARD}
@@ -68,7 +80,7 @@ export async function applyReview(db, actor, row, input, automaticReference = nu
       AND (? IS NULL OR EXISTS (SELECT 1 FROM campaigns p WHERE p.campaign_id = cases.campaign_id AND p.version = ?
         AND p.status IN ('active', 'closed') AND cases.vote_date BETWEEN p.vote_start_date AND p.vote_end_date))
       ${automaticReference ? `AND EXISTS(SELECT 1 FROM (${EXACT_REVIEW_MATCH}) verified WHERE verified.id=? AND verified.version=?)` : ''}`)
-      .bind(status, now, input.reason, now, actor.member.member_id, now, actor.member.member_id,
+      .bind(status, now, explanation, ...(writeReviewNote ? [reviewNote] : []), now, actor.member.member_id, now, actor.member.member_id,
         target ? 1 : 0, target?.id ?? null, mutationId, input.action,input.action,input.riskReason??null,row.id, row.status, input.expectedVersion,input.initialOnly?1:0,
         ...actorBindings(actor), target?.id ?? null, target?.id ?? null, campaign?.version ?? null, campaign?.version ?? null,
         ...(automaticReference?[row.id,automaticReference.id,automaticReference.version]:[])),

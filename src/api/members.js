@@ -4,7 +4,7 @@ import { authHandler, authContext } from "./auth.js";
 import { AuthError, AUTH_LIMITS, readAuthJson, profileInput, suspended } from "./auth-validation.js";
 import { memberSession, memberCsrf, publicMember, authDatabase } from "../lib/auth-session.js";
 import { CASE_ID_PATTERN } from "../lib/case-keys.js";
-import { guestFiles } from "../lib/case-store.js";
+import { CASE_REVIEW_EXPLANATION, guestFiles } from "../lib/case-store.js";
 import { activityStampSchemaReady } from './activity-stamps.js';
 import { campaignAdjustmentPoints, withPointCampaigns } from '../lib/point-campaign-attribution.js';
 
@@ -65,7 +65,8 @@ export const listMemberCases = authHandler(async (env, url, request) => {
 export const getMemberCase = authHandler(async (env, url, request) => {
   const member = await memberSession(request, env), caseId = url.pathname.split("/").at(-1);
   if (!CASE_ID_PATTERN.test(caseId)) throw notFound();
-  const row = await authDatabase(env).prepare(`SELECT ${columns},CASE WHEN status='rejected' THEN status_reason ELSE NULL END AS rejection_reason
+  const row = await authDatabase(env).prepare(`SELECT ${columns},${CASE_REVIEW_EXPLANATION},
+    CASE WHEN status='rejected' THEN status_reason ELSE NULL END AS rejection_reason
     FROM cases WHERE case_id = ? AND member_id = ?`).bind(caseId, member.member_id).first();
   if (!row) throw notFound();
   const { id, ...data } = row;

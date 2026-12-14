@@ -164,7 +164,6 @@ export const cases = ["pending", "approved", "rejected", "pending", "completed"]
     created_at: "2026-10-14T03:00:00Z",
     status,
     status_reason: status === "rejected" ? "展示退件原因：投票日期不清楚（假資料）" : null,
-    rejection_reason: status === "rejected" ? "展示退件原因：投票日期不清楚（假資料）" : null,
     points_awarded: ["approved", "completed"].includes(status) ? 10 : 0,
     version: 1,
     files: [{ file_id: "PREVIEW-IMAGE-" + i, content_type: "image/png", size: 4096 }],
@@ -330,7 +329,8 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
         if(!row||row.version!==item.expected_version||!from[input.action].includes(row.status))return{ok:false,case_id:item.case_id,code:'CASE_STATUS_CONFLICT',status:409};
         if(input.action==='mark_duplicate'&&!adminCases.some(c=>c.case_id===input.duplicate_of_case_id&&c!==row&&['approved','completed'].includes(c.status)))return{ok:false,case_id:item.case_id,code:'INVALID_DUPLICATE_TARGET',status:400};
         if(state.review==='error'||state.data==='error')return{ok:false,unknown:true,case_id:item.case_id,code:'REVIEW_RESULT_UNCONFIRMED',status:503};
-        row.status={approve:'approved',reject:'rejected',mark_duplicate:'duplicate',complete:'completed',revoke:'revoked',flag_detailed:'pending'}[input.action];row.version++;row.status_reason=input.reason??null;
+        row.status={approve:'approved',reject:'rejected',mark_duplicate:'duplicate',complete:'completed',revoke:'revoked',flag_detailed:'pending'}[input.action];row.version++;
+        row.status_reason=input.reason??(input.action==='complete'?row.status_reason:null);row.review_note=null;
         if(input.action==='flag_detailed'){row.review_stage='detailed';row.review_risk_reason=input.review_risk_reason;}
         if(input.action==='approve')row.points_awarded=row.source==='guest'?0:10;
         if(input.action==='revoke')row.points_awarded=0;
@@ -344,7 +344,7 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
         if(row?.status==='rejected'&&row.version===item.expected_version+1&&row.status_reason===input.reason.trim())return{ok:true,...row};
         if(p.endsWith('/status'))return{ok:false,unknown:true,case_id:item.case_id,code:'REVIEW_RESULT_UNCONFIRMED'};
         if(!row||row.status!=='pending'||row.version!==item.expected_version)return{ok:false,case_id:item.case_id,code:'CASE_STATUS_CONFLICT',status:409};
-        row.status='rejected';row.version++;row.status_reason=input.reason.trim();return{ok:true,...row};
+        row.status='rejected';row.version++;row.status_reason=input.reason.trim();row.review_note=null;return{ok:true,...row};
       });return reply({results,succeeded:results.filter(r=>r.ok).length,failed:results.filter(r=>!r.ok).length,unknown:results.filter(r=>r.unknown).length});
     }
     if(method==='POST' && isManager && /^\/api\/admin\/leaderboards(?:\/[^/]+\/update)?$/.test(p)) {
@@ -379,7 +379,7 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
         if(state.data==="error" || state.review==="error" || (state.review==="partial" && item.case_id==="VP-PREVIEW-004" && !partialFailures.has(item.case_id))){partialFailures.add(item.case_id);return {ok:false,case_id:item.case_id,code:"ADMIN_SERVICE_UNAVAILABLE",status:503};}
         if(row.review_stage!=="initial")return {ok:false,case_id:item.case_id,code:"DETAILED_REVIEW_REQUIRED",status:409};
         if(row.status!=="pending" || row.version!==item.expected_version)return {ok:false,case_id:item.case_id,code:"CASE_STATUS_CONFLICT",status:409};
-        row.status="approved";row.version++;row.points_awarded=row.source==="guest"?0:10;return {ok:true,...row,outcome:"approved"};
+        row.status="approved";row.version++;row.points_awarded=row.source==="guest"?0:10;row.status_reason=null;row.review_note=null;return {ok:true,...row,outcome:"approved"};
       });return reply({results,succeeded:results.filter(r=>r.ok).length,failed:results.filter(r=>!r.ok).length});
     }
 
@@ -397,11 +397,15 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
       if(!isManager&&['complete','revoke'].includes(input.action))return reply('ADMIN_FORBIDDEN',403);
       if(input.expected_version!==row.version)return reply("CASE_VERSION_CONFLICT",409);
       if(["reject","mark_duplicate","revoke"].includes(input.action) && !input.reason?.trim())return reply("INVALID_ADMIN_REQUEST",400);
+      const reviewNote = input.review_note;
+      if (reviewNote != null && (typeof reviewNote !== "string" || [...reviewNote.trim()].length > 500 || /[\u0000-\u001f\u007f]/.test(reviewNote))) return reply("INVALID_REVIEW_REQUEST",400);
       if(input.action==="flag_detailed"){
         if(!["manual_flag","exact_duplicate","auto_check_failed","other"].includes(input.review_risk_reason))return reply("INVALID_REVIEW_REQUEST",400);
-        row.review_stage="detailed";row.review_risk_reason=input.review_risk_reason;row.status_reason=input.reason??null;row.version++;return reply({...row});
+        row.review_stage="detailed";row.review_risk_reason=input.review_risk_reason;row.status_reason=input.reason??null;row.review_note=reviewNote?.trim()||null;row.version++;return reply({...row});
       }
-      row.status={approve:"approved",reject:"rejected",mark_duplicate:"duplicate",complete:"completed",revoke:"revoked"}[input.action];row.version++;row.status_reason=input.reason??null;row.rejection_reason=row.status==="rejected"?input.reason:null;row.points_awarded=row.status==="approved"?10:0;
+      row.status={approve:"approved",reject:"rejected",mark_duplicate:"duplicate",complete:"completed",revoke:"revoked"}[input.action];row.version++;
+      row.status_reason=input.reason??(input.action==='complete'?row.status_reason:null);row.review_note=reviewNote?.trim()||null;
+      row.points_awarded=["approved","completed"].includes(row.status)?10:0;
       return reply({...row});
     }
     return reply("UI_PREVIEW_ONLY",403);
@@ -505,10 +509,13 @@ export async function fixtureResponse(path, { method = "GET",body } = {}) {
       ]),
     );
   if (p === "/api/me/cases")
-    return reply(paged("cases", cases.slice(0, Number(url.searchParams.get("limit") ?? 10))));
+    return reply(paged("cases", cases.slice(0, Number(url.searchParams.get("limit") ?? 10))
+      .map(({ status_reason, review_note, review_risk_reason, note, ...row }) => row)));
   if (p.startsWith("/api/me/cases/")) {
     const row = cases.find((c) => p.endsWith("/" + c.case_id));
-    return row && state.data !== "empty" ? reply(row) : reply("CASE_NOT_FOUND", 404);
+    if (!row || state.data === "empty") return reply("CASE_NOT_FOUND", 404);
+    const { status_reason, review_note, review_risk_reason, note, ...data } = row;
+    return reply({ ...data, review_explanation: data.status === "pending" ? null : status_reason });
   }
   if(p==='/api/admin/cases/initial-review'){
     const list=state.data==='empty'?[]:adminCases.filter(c=>c.status==='pending'&&c.review_stage==='initial'&&!c.review_risk_reason).sort((a,b)=>a.case_id.localeCompare(b.case_id));

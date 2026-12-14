@@ -174,6 +174,47 @@ test("reviewer cannot complete or revoke; administrator supports approved→comp
   assert.equal((await state(fixture.case_id)).status, "revoked"); assert.equal((await state(fixture.case_id)).points_awarded, 0);
   await error(await h.review(admin, fixture.case_id, "approve", 3), 409, "CASE_STATUS_CONFLICT");
 });
+
+test("case details show review explanations and keep review notes private", async () => {
+  const fixture = await h.makeCase({ member: normal, metadata: { note: "投稿時留下的備註" } });
+  const adminPath = `/api/admin/cases/${fixture.case_id}`;
+  const readDetails = async () => {
+    const member = await get(`/api/me/cases/${fixture.case_id}`, normal);
+    const lookup = await local.fetch(`/api/cases/${fixture.case_id}`, "GET", undefined, { "X-Case-Query-Key": fixture.query_key });
+    assert.equal(member.status, 200);
+    assert.equal(lookup.status, 200);
+    return [(await member.json()).data, (await lookup.json()).data];
+  };
+
+  assert.equal((await h.review(reviewer, fixture.case_id, "flag_detailed", 0, {
+    reason: "後台轉審核原因", review_risk_reason: "other", review_note: "審核員內部備註",
+  })).status, 200);
+  for (const data of await readDetails()) {
+    assert.equal(data.review_explanation, null);
+    assert.ok(!JSON.stringify(data).includes("後台轉審核原因"));
+    assert.ok(!Object.hasOwn(data, "review_note"));
+  }
+  assert.equal((await h.review(reviewer, fixture.case_id, "approve", 1, { reason: "已核對" })).status, 200);
+  const approved = (await (await get(adminPath)).json()).data;
+  assert.equal(approved.review_note, "已核對");
+  assert.equal(approved.status_reason, "已核對");
+  assert.equal((await h.review(admin, fixture.case_id, "complete", 2)).status, 200);
+  for (const data of await readDetails()) assert.equal(data.review_explanation, "已核對");
+
+  assert.equal((await h.review(admin, fixture.case_id, "revoke", 3, {
+    reason: "公開撤銷說明", review_note: "  內部稽核備註  ",
+  })).status, 200);
+  const revoked = (await (await get(adminPath)).json()).data;
+  assert.equal(revoked.status_reason, "公開撤銷說明");
+  assert.equal(revoked.review_note, "內部稽核備註");
+  assert.equal(revoked.note, "投稿時留下的備註");
+  for (const data of await readDetails()) {
+    assert.equal(data.review_explanation, "公開撤銷說明");
+    assert.ok(!Object.hasOwn(data, "review_note"));
+    assert.ok(!Object.hasOwn(data, "note"));
+    assert.ok(!JSON.stringify(data).includes("內部稽核備註"));
+  }
+});
 test("administrator can revoke approved cases directly", async () => {
   const fixture = await h.makeCase(); await h.review(reviewer, fixture.case_id, "approve");
   assert.equal((await h.review(admin, fixture.case_id, "revoke", 1, { reason: "資料無效" })).status, 200);

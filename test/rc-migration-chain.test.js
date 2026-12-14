@@ -12,7 +12,7 @@ import {embeddedCaseRuntime} from './helpers/embedded-case-runtime.mjs';
 const retentionFile='0030_admin_audit_retention.sql';
 const retentionTriggers=['admin_audit_no_delete','admin_content_audit_no_delete','member_status_events_no_delete','admin_member_contact_no_delete'];
 const quote=value=>value===null?'NULL':typeof value==='number'?String(value):"'"+String(value).replaceAll("'","''")+"'";
-test('actual Wrangler upgrade from populated 0019 preserves data and registry through 0031', {timeout:180000},async()=>{
+test('actual Wrangler upgrade from populated 0019 preserves data and registry through 0032', {timeout:180000},async()=>{
  const root=resolve('.wrangler','rc-migrations-'+randomUUID()),dir=resolve(root,'migrations');await mkdir(dir,{recursive:true});
  const names=(await readdir('migrations')).filter(n=>/^\d+_.+\.sql$/.test(n)).sort(),baseline=names.filter(n=>n<'0020');
  const config=resolve(root,'wrangler.json');await writeFile(config,JSON.stringify({name:'rc-local-migrations',compatibility_date:'2026-10-07',d1_databases:[{binding:'DB',database_name:'rc-local-only',database_id:'00000000-0000-4000-8000-000000000021',migrations_dir:dir}]}));
@@ -36,9 +36,28 @@ test('actual Wrangler upgrade from populated 0019 preserves data and registry th
  const core=['members','auth_sessions','admin_memberships','campaigns','cases','case_files','point_transactions','admin_audit_logs','proof_backups','leaderboards','solo_targets','submission_settings'];core.push(...tables.filter(t=>!core.includes(t)));const snapshot=()=>query(core.map(t=>'SELECT * FROM '+t+' ORDER BY rowid').join(';')).map(r=>r.results);const before=snapshot();assert.equal(before[4].length,2);assert.equal(before[5].length,2);assert.equal(before[6].length,2);
  const schema=query("SELECT name,type,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name!='d1_migrations' ORDER BY name")[0].results;
  for(const name of names.slice(baseline.length)){const sql=await readFile(resolve('migrations',name),'utf8');const drops=Array.from(sql.matchAll(/\bDROP\s+(TABLE|COLUMN|INDEX|TRIGGER)\s+([a-z_]+)/gi),m=>m[1].toUpperCase()+' '+m[2]);assert.deepEqual(drops,name===retentionFile?retentionTriggers.map(n=>'TRIGGER '+n):[]);await copyFile(resolve('migrations',name),resolve(dir,name));run(['d1','migrations','apply','rc-local-only']);assert.deepEqual(query('PRAGMA foreign_key_check')[0].results,[]);}
- const after=snapshot().map((rows,i)=>core[i]==='leaderboards'?rows.map(({is_current_comeback,...r})=>r):core[i]==='export_packages'?rows.map(({claim_member_id,lease_until,...r})=>r):rows);assert.deepEqual(after,before);
- const afterSchema=query("SELECT name,type,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name!='d1_migrations' ORDER BY name")[0].results;for(const row of schema){if(row.name==='leaderboards'||retentionTriggers.includes(row.name))continue;const current=afterSchema.find(r=>r.name===row.name);if(row.name==='export_packages'){const compact=sql=>sql.replaceAll('\"','').replace(/\s+/g,'');assert.equal(compact(current.sql).replace(',claim_member_idTEXTREFERENCESmembers(member_id)','').replace(',lease_untilINTEGER',''),compact(row.sql));assert.equal(current.type,row.type);}else assert.deepEqual(current,row,row.name);}
- assert.deepEqual(query('SELECT name FROM d1_migrations ORDER BY id')[0].results.map(r=>r.name),names);assert.equal(names.at(-1),'0031_point_adjustment_campaigns.sql');assert.equal(query('PRAGMA quick_check')[0].results[0].quick_check,'ok');assert.deepEqual(query('SELECT submissions_enabled,version FROM submission_settings WHERE id=1')[0].results,[{submissions_enabled:0,version:16}]);
+ const after=snapshot().map((rows,i)=>{
+   if(core[i]==='leaderboards')return rows.map(({is_current_comeback,...r})=>r);
+   if(core[i]==='export_packages')return rows.map(({claim_member_id,lease_until,...r})=>r);
+   if(core[i]==='cases')return rows.map(({review_note,...r})=>{assert.equal(review_note,null);return r;});
+   return rows;
+ });assert.deepEqual(after,before);
+ const afterSchema=query("SELECT name,type,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name!='d1_migrations' ORDER BY name")[0].results;
+ const compact=sql=>sql.replaceAll('\"','').replace(/\s+/g,'');
+ for(const row of schema){
+   if(row.name==='leaderboards'||retentionTriggers.includes(row.name))continue;
+   const current=afterSchema.find(r=>r.name===row.name);
+   if(row.name==='export_packages'){
+     assert.equal(compact(current.sql).replace(',claim_member_idTEXTREFERENCESmembers(member_id)','').replace(',lease_untilINTEGER',''),compact(row.sql));
+     assert.equal(current.type,row.type);
+   }else if(row.name==='cases'){
+     const addition=',review_noteTEXTCHECK(review_noteISNULLORlength(review_note)BETWEEN1AND500)';
+     assert.ok(compact(current.sql).includes(addition));
+     assert.equal(compact(current.sql).replace(addition,''),compact(row.sql));
+     assert.equal(current.type,row.type);
+   }else assert.deepEqual(current,row,row.name);
+ }
+ assert.deepEqual(query('SELECT name FROM d1_migrations ORDER BY id')[0].results.map(r=>r.name),names);assert.equal(names.at(-1),'0032_admin_review_notes.sql');assert.equal(query('PRAGMA quick_check')[0].results[0].quick_check,'ok');assert.deepEqual(query('SELECT submissions_enabled,version FROM submission_settings WHERE id=1')[0].results,[{submissions_enabled:0,version:16}]);
  for(const name of retentionTriggers)assert.match(afterSchema.find(r=>r.name===name)?.sql??'',/admin_audit_retention/);
  assert.deepEqual(query('SELECT next_at,active_cutoff FROM admin_audit_retention')[0].results,[{next_at:0,active_cutoff:null}]);
  assert.deepEqual(query('SELECT count(*) n FROM drive_backup_presence')[0].results,[{n:0}]);

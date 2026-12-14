@@ -72,7 +72,7 @@ export const getAdminCase = adminHandler(async (env, url, request) => {
   const db = authDatabase(env), { id, upload_intent_id, ...row } = await requireCase(db, url);
   let classification=null;
   if(upload_intent_id&&exactClassificationEnabled(env)){await requireExactPolicy(env);classification=await exactDecision(db,id);if(classification)classification.current_case_status=row.status;}
-  return jsonSuccess({ ...row, files: await adminFiles(db, id), duplicate_evidence:upload_intent_id
+  return jsonSuccess({ ...row, review_note: row.review_note ?? row.status_reason, files: await adminFiles(db, id), duplicate_evidence:upload_intent_id
     ?classification?{policy:'automatic_exact_v1',hash_state:'verified',classification}:null
     :await adminExactEvidence(db,id) });
 });

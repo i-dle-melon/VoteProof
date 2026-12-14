@@ -229,7 +229,8 @@ test("Guest lookup whitelists fields, excludes private metadata and supports saf
   const created = await create(await local.upload(), { note: "private note" });
   const response = await get(created); assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store");
   const payload = await response.json();
-  assert.deepEqual(Object.keys(payload.data).sort(), ["case_id", "created_at", "nickname", "campaign_id", "vote_type", "vote_date", "status", "points_awarded", "files"].sort());
+  assert.deepEqual(Object.keys(payload.data).sort(), ["case_id", "created_at", "nickname", "campaign_id", "vote_type", "vote_date", "status", "points_awarded", "review_explanation", "files"].sort());
+  assert.equal(payload.data.review_explanation, null);
   assert.deepEqual(payload.data.files, [{ content_type: "image/png", size: 3 }]);
   const text = JSON.stringify(payload);
   for (const name of ["query_key", "query_key_hash", "object_key", "player_id", "reviewer_id", "member_id", "note", "etag", "http", "proofs/"]) assert.equal(text.includes(name), false);
